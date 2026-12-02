@@ -10,7 +10,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=nav-no-load-3" />
+    <link rel="stylesheet" href="css/app.css?v=redesign-1" />
     <script src="js/theme-boot.js"></script>
   </head>
   <body>
@@ -31,7 +31,9 @@
             <h2>Room management</h2>
             <p class="panel-sub">
               Enter LAB and LECTURE rooms used by schedule generation and manual scheduling.
-              Curriculum subjects also choose a preferred room type so the optimizer assigns matching rooms.
+              Open <strong>Edit</strong> and check <strong>Enable overlap</strong> for any shared
+              venue — especially rooms whose building is <strong>Campus</strong> (GYM, Field, SEAIT).
+              The weekly grid then splits into pages (GYM 1, Field 2, …) so classes do not stack.
             </p>
           </div>
           <div class="panel-head-actions">
@@ -69,6 +71,7 @@
                 <th>Building</th>
                 <th>Name</th>
                 <th>Capacity</th>
+                <th>Overlap</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -77,21 +80,6 @@
           <p id="rooms-empty" class="empty-state" hidden>No rooms match these filters.</p>
         </div>
       </section>
-    </div>
-
-    <div id="qr-modal" class="modal" hidden>
-      <div class="modal-card" role="dialog" aria-labelledby="qr-modal-title">
-        <h3 id="qr-modal-title">Room QR</h3>
-        <p class="panel-sub" id="qr-modal-sub">Print and post this code at the room entrance for Checkers.</p>
-        <div id="qr-code" style="display:flex;justify-content:center;padding:12px 0"></div>
-        <p class="panel-sub" style="word-break:break-all">
-          Payload: <code id="qr-payload"></code>
-        </p>
-        <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" id="qr-print" style="width: auto">Print</button>
-          <button type="button" class="btn" id="qr-close" style="width: auto; min-width: 100px">Close</button>
-        </div>
-      </div>
     </div>
 
     <div id="room-modal" class="modal" hidden>
@@ -119,6 +107,15 @@
             Capacity
             <input id="room-capacity" name="capacity" type="number" min="1" max="5000" value="40" required />
           </label>
+          <label class="flag-toggle">
+            <input id="room-allowOverlap" name="allowOverlap" type="checkbox" />
+            <span>
+              <strong>Enable overlap</strong>
+              Use this for Campus venues (GYM, Field, SEAIT) or any room that can host
+              more than one class at the same time. The weekly grid opens as
+              GYM 1 / Field 1 / SEAIT 1, then page 2, page 3, so meetings do not overflow.
+            </span>
+          </label>
           <div class="modal-actions">
             <button type="button" class="btn btn-secondary" id="room-cancel" style="width: auto">Cancel</button>
             <button type="submit" class="btn" style="width: auto; min-width: 120px">Save</button>
@@ -127,11 +124,10 @@
       </div>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
     <script src="js/api.js"></script>
     <script src="js/auth.js"></script>
     <script src="js/attendance-common.js"></script>
-    <script src="js/shell.js?v=nav-no-load-5"></script>
-    <script src="js/rooms.js?v=qr-1"></script>
+    <script src="js/shell.js?v=redesign-1"></script>
+    <script src="js/rooms.js?v=overlap-2"></script>
   </body>
 </html>

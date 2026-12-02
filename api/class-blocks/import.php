@@ -70,6 +70,7 @@ if ($preview) {
         'clonedVenueCount' => (int) ($plan['clonedVenueCount'] ?? 0),
         'failedCount' => count($plan['failed']),
         'skippedIrregCount' => $plan['skippedIrreg'],
+        'alreadyImportedCount' => (int) ($plan['alreadyImported'] ?? 0),
         'conflicts' => array_slice($conflicts, 0, 120),
         'failed' => array_slice($plan['failed'], 0, 40),
     ]);
@@ -130,7 +131,17 @@ foreach ($plan['accepted'] as $item) {
         $data['blockName'] = $block['name'];
         $data['classBlockId'] = $block['uid'];
         $data['studentType'] = 'regular';
+        if (classBlockAlreadyHasMeeting(
+            (string) $block['uid'],
+            (string) ($meeting['day'] ?? ''),
+            (string) ($meeting['startTime'] ?? ''),
+            (string) ($meeting['endTime'] ?? '')
+        )) {
+            continue;
+        }
         $schedule = createDraftSchedule($data, $user['uid']);
+        $confirm = attemptConfirmSchedule((string) $schedule['uid']);
+        $schedule = $confirm['schedule'] ?? $schedule;
         $importedMeetings[] = [
             'row' => (int) $item['seq'],
             'schedule' => $schedule,
@@ -196,6 +207,7 @@ jsonSuccess([
     'conflicts' => array_slice($conflicts, 0, 40),
     'failedCount' => count($failed),
     'skippedIrregCount' => $skippedIrreg,
+    'alreadyImportedCount' => (int) ($plan['alreadyImported'] ?? 0),
     'subjectsUpdated' => $subjectsUpdated,
     'subjectHoursSample' => array_slice($hoursByCode, 0, 8, true),
     'blocks' => array_values($importedBlocks),

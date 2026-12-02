@@ -10,7 +10,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=parse-card-1" />
+    <link rel="stylesheet" href="css/app.css?v=redesign-1" />
     <script src="js/theme-boot.js"></script>
     <link rel="stylesheet" href="css/schedule-grid.css?v=tt-8" />
   </head>
@@ -36,9 +36,19 @@
             <p class="panel-sub">
               Type a plain-language instruction, review the parse, then generate ranked plans.
               You can include block count and day span, e.g.
-              <em>“3rd year regular 2026 curriculum, 3 blocks M T”</em>
-              (or <em>Mon Tue</em> / <em>2 days</em>).
-              Saving a plan creates consecutive <strong>{Year Level} Block N</strong> names automatically.
+              <em>“3rd year regular, 13 blocks Tue Wed Thu”</em> (BSIT only)
+              or <em>“3rd year regular, 13 blocks Tue Wed Thu BSIT BA”</em>
+              (BA only, saved as <strong>BSIT-BA 3 Block N</strong>).
+              3rd and 4th year never generate both programs in one command
+              (unnamed = BSIT only; add <em>BSIT BA</em> for BA only).
+              4th year can name a start time, e.g.
+              <em>“4th year regular, 8 blocks starts 1pm”</em> or <em>“1pm up”</em>
+              (no classes before that time).
+              Ask for up to <strong>24 blocks</strong>. Ranked plans are alternative layouts of
+              those same sections — saving Plan #1 does not also save Plan #2.
+              Shared 1st/2nd year subjects stay on one block family (e.g. <strong>BSIT 1</strong>).
+              Saving a plan names blocks by program (e.g. <strong>BSIT 1 Block N</strong>, or
+              <strong>BSIT-BA 3 Block N</strong> when you ask for BA).
               Instructors are left as <strong>TBF</strong> — the Dean assigns each subject to a faculty
               member afterward (edit the schedule row).
               Schedules require a <strong>free room</strong>; if no room is available, creation is blocked.
@@ -54,7 +64,7 @@
               type="text"
               required
               maxlength="500"
-              placeholder='e.g. 3rd year regular 2026 curriculum, 3 blocks M T'
+              placeholder='e.g. 3rd year regular, 13 blocks Tue Wed Thu'
             />
           </label>
           <label id="command-semester-wrap" hidden>
@@ -352,9 +362,10 @@
     </div>
 
     <script src="js/api.js"></script>
-    <script src="js/shell.js?v=nav-no-load-5"></script>
+    <script src="js/shell.js?v=redesign-1"></script>
     <script src="js/attendance-common.js"></script>
-    <script src="js/schedule-grid.js?v=meet-5"></script>
-    <script src="js/schedules.js"></script>
+    <script src="js/schedule-grid.js?v=no-room-1"></script>
+    <script src="js/schedule-command-panel.js?v=start-time-1"></script>
+    <script src="js/schedules.js?v=start-time-1"></script>
   </body>
 </html>

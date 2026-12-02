@@ -9,12 +9,13 @@ declare(strict_types=1);
 require_once dirname(__DIR__, 2) . '/includes/bootstrap.php';
 require_once dirname(__DIR__, 2) . '/includes/ClassBlock.php';
 require_once dirname(__DIR__, 2) . '/includes/StudentEvaluation.php';
+require_once dirname(__DIR__, 2) . '/includes/EnrollmentPermissions.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     jsonError('Method not allowed.', 405);
 }
 
-$user = requireRoles(['Dean', 'ProgramHead']);
+$user = requireEnrollmentActor(ENROLLMENT_PERM_ASSIGN_BLOCK);
 $classBlockId = isset($_GET['classBlockId']) ? trim((string) $_GET['classBlockId']) : '';
 if ($classBlockId === '') {
     jsonError('classBlockId is required.', 422);
@@ -25,16 +26,11 @@ if ($block === null) {
     jsonError('Class block not found.', 404);
 }
 
-if ($user['role'] === 'ProgramHead') {
-    $own = userDepartmentId($user['uid']);
-    if ($own === null || $own !== $block['departmentId']) {
-        jsonError('Class block is outside your department.', 403);
-    }
-}
+assertEnrollmentBlockDepartment($user, (string) $block['departmentId']);
 
 $available = [];
 $evaluationQueue = [];
-if ($user['role'] === 'ProgramHead') {
+if (isDepartmentEnrollmentActor($user)) {
     $available = fetchStudentsAvailableForClassBlock($classBlockId, $block['departmentId']);
     $evaluationQueue = fetchStudentEvaluationQueue(
         $block['departmentId'],
@@ -42,7 +38,6 @@ if ($user['role'] === 'ProgramHead') {
         (string) ($block['studentType'] ?? 'Regular'),
         null
     );
-    // Only show students not already in this block.
     $memberIds = [];
     foreach (fetchClassBlockMembers($classBlockId) as $m) {
         $memberIds[(string) $m['studentId']] = true;
@@ -58,6 +53,7 @@ if ($user['role'] === 'ProgramHead') {
 jsonSuccess([
     'block' => $block,
     'members' => fetchClassBlockMembers($classBlockId),
+    'roster' => fetchClassBlockRoster($classBlockId),
     'availableStudents' => $available,
     'evaluationQueue' => $evaluationQueue,
 ]);

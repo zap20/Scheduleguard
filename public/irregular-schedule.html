@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Irregular schedule — ScheduleGuard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="css/app.css?v=redesign-1" />
+    <script src="js/theme-boot.js"></script>
+    <link rel="stylesheet" href="css/schedule-grid.css?v=block-cap-1" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div>
+          <h1>ScheduleGuard</h1>
+          <div class="meta">
+            Irregular custom schedule · <span id="user-label">…</span>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button id="logout-btn" class="btn btn-secondary" type="button">Sign out</button>
+        </div>
+      </header>
+
+      <section class="panel" style="margin-bottom: 1rem">
+        <div class="panel-head">
+          <div>
+            <h2>Custom irregular schedule</h2>
+            <p class="panel-sub">
+              Start from a <strong>regular block</strong>, add or remove individual subjects, or search by
+              subject code (e.g. <strong>IT 322</strong>) for conflict-free slots.
+            </p>
+          </div>
+          <span class="term-chip" id="term-chip">…</span>
+        </div>
+
+        <div id="irr-alert" class="alert alert-error" role="alert"></div>
+        <div id="irr-success" class="alert alert-success" role="status"></div>
+
+        <form id="student-pick-form" class="filter-bar" style="margin-bottom: 1rem">
+          <input type="hidden" id="studentId" name="studentId" value="" />
+          <label class="grow student-search">
+            Irregular student (Approved)
+            <input
+              type="search"
+              id="student-search"
+              name="studentSearch"
+              autocomplete="off"
+              placeholder="Search approved irregular students…"
+            />
+            <ul id="student-search-results" class="student-search-results" hidden role="listbox"></ul>
+          </label>
+          <button class="btn btn-secondary" type="button" id="reload-student" style="width: auto">
+            Refresh
+          </button>
+        </form>
+
+        <div id="student-summary" class="inset-form" hidden>
+          <p class="panel-sub" style="margin: 0" id="student-summary-text"></p>
+        </div>
+      </section>
+
+      <section class="panel" id="current-schedule-panel" hidden style="margin-bottom: 1rem">
+        <div class="panel-head">
+          <div>
+            <h2>Current schedule</h2>
+            <p class="panel-sub">Remove individual meetings or add more below.</p>
+          </div>
+        </div>
+        <div id="current-schedule-grid"></div>
+        <div class="table-wrap" style="margin-top: 1rem">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Subject</th>
+                <th>Day / time</th>
+                <th>Room</th>
+                <th>From block</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="current-schedule-body"></tbody>
+          </table>
+        </div>
+        <p id="current-schedule-empty" class="empty-state" hidden>No meetings yet.</p>
+      </section>
+
+      <section class="panel" id="builder-panel" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>Adjust schedule</h2>
+          </div>
+        </div>
+
+        <div class="module-tabs" role="tablist" aria-label="Build mode" style="margin-bottom: 1rem">
+          <button type="button" class="module-tab is-active" data-irr-tab="block" role="tab">
+            Regular block
+          </button>
+          <button type="button" class="module-tab" data-irr-tab="parse" role="tab">
+            Add subject
+          </button>
+          <button type="button" class="module-tab" data-irr-tab="manual" role="tab">
+            Manual pick
+          </button>
+        </div>
+
+        <div id="pane-block" class="irr-pane">
+          <p class="panel-sub">
+            Use a regular class block as the base timetable. Choose <strong>Add to schedule</strong> to keep
+            existing meetings, or <strong>Replace all</strong> to start over from this block only.
+          </p>
+          <div id="regular-blocks-list" class="stack-form"></div>
+          <p id="regular-blocks-empty" class="empty-state" hidden>No regular blocks with confirmed meetings.</p>
+        </div>
+
+        <div id="pane-parse" class="irr-pane" hidden>
+          <div class="filter-bar">
+            <label class="grow">
+              Subject code
+              <input id="parse-code" type="text" placeholder="IT 322" />
+            </label>
+            <button type="button" class="btn btn-secondary" id="lookup-btn" style="width: auto">
+              Find conflict-free
+            </button>
+          </div>
+          <p class="panel-sub">
+            Shows schedule sets from regular blocks and offerings (including draft slots — confirmed automatically when you add).
+          </p>
+          <div id="parse-options"></div>
+          <label class="check-row" style="margin-top: 0.75rem">
+            <input type="checkbox" id="generate-missing" />
+            Generate offering if none exists (optimizer)
+          </label>
+        </div>
+
+        <div id="pane-manual" class="irr-pane" hidden>
+          <p class="panel-sub">Add individual meetings from any regular or irregular offering.</p>
+          <div id="manual-list" class="stack-form"></div>
+          <p id="manual-empty" class="empty-state" hidden>No meetings available.</p>
+          <div class="modal-actions" style="justify-content: flex-start; margin-top: 0.75rem">
+            <button type="button" class="btn" id="manual-add-btn" style="width: auto">Add selected</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script src="js/shell.js?v=redesign-1"></script>
+    <script src="js/attendance-common.js"></script>
+    <script src="js/schedule-grid.js?v=block-cap-1"></script>
+    <script src="js/irregular-schedule.js?v=irr-has-sched-1"></script>
+  </body>
+</html>

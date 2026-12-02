@@ -206,7 +206,10 @@
         label: parts.join(" · "),
       };
     });
-    gridEl.innerHTML = window.renderScheduleGrid(blocks);
+    gridEl.innerHTML = window.renderScheduleGrid(
+      blocks,
+      window.ScheduleGrid.DEFAULT_GRID_OPTIONS || { startTime: "07:00", endTime: "21:00" }
+    );
   }
 
   function renderSchedules(list) {
@@ -664,7 +667,24 @@
       escapeHtml(parsed.semester || "(will use current / selection)") +
       "</dd></div>" +
       "<div><dt>Blocks</dt><dd>" +
-      escapeHtml(parsed.blockCount != null ? parsed.blockCount : 1) +
+      escapeHtml(
+        parsed.splitByMajor && parsed.curriculumGroupMeta && parsed.curriculumGroupMeta.length > 1
+          ? parsed.curriculumGroupMeta
+              .map(function (g) {
+                return String(parsed.blockCount || 1) + " " + (g.majorName || g.prefix || "track");
+              })
+              .join(" + ") +
+            " (" +
+            (parsed.totalBlockCount != null
+              ? parsed.totalBlockCount
+              : (parsed.blockCount || 1) * parsed.curriculumGroupMeta.length) +
+            " total)"
+          : (parsed.totalBlockCount != null
+              ? parsed.totalBlockCount
+              : parsed.blockCount != null
+                ? parsed.blockCount
+                : 1)
+      ) +
       "</dd></div>" +
       "<div><dt>Days</dt><dd>" +
       escapeHtml(
@@ -674,8 +694,16 @@
             ? parsed.dayCount + " day(s) (Mon…)"
             : "Full week"
       ) +
-      "</dd></div>" +
-      "<div><dt>Department</dt><dd>" +
+        "</dd></div>" +
+        (parsed.startTimeLabel
+          ? "<div><dt>Starts</dt><dd>" +
+            escapeHtml(parsed.startTimeLabel) +
+            "</dd></div>"
+          : "") +
+        (parsed.excludeSaturday
+          ? "<div><dt>SDA</dt><dd>No Saturday</dd></div>"
+          : "") +
+        "<div><dt>Department</dt><dd>" +
       escapeHtml(parsed.departmentId || "—") +
       "</dd></div>";
   }
@@ -683,80 +711,22 @@
   function renderGeneratedOptions(payload) {
     pendingPlans = payload.plans || [];
     pendingOptions = (payload.result && payload.result.options) || [];
-    const nextNames = payload.nextBlockNames || [];
+    optionsEl.hidden = false;
+    if (window.ScheduleCommandPanel && window.ScheduleCommandPanel.renderGeneratedPlansHtml) {
+      optionsEl.innerHTML = window.ScheduleCommandPanel.renderGeneratedPlansHtml(
+        pendingPlans,
+        pendingParsed,
+        { nextBlockNames: payload.nextBlockNames || [] }
+      );
+      return;
+    }
     if (pendingPlans.length === 0) {
-      optionsEl.hidden = false;
       optionsEl.innerHTML =
         "<p class=\"empty-state\">No conflict-free plans were generated. Adjust block count, day span, or curriculum subjects.</p>";
       return;
     }
-    optionsEl.hidden = false;
     optionsEl.innerHTML =
-      "<h3 class=\"form-title\">Ranked plans</h3>" +
-      "<p class=\"panel-sub\">Saving a plan creates: <strong>" +
-      escapeHtml(nextNames.join(", ") || "next block(s)") +
-      "</strong>.</p>" +
-      pendingPlans
-        .map(function (plan, idx) {
-          const blockHtml = (plan.blocks || [])
-            .map(function (block) {
-              const rows = (block.assignments || [])
-                .map(function (a) {
-                  return (
-                    "<li><strong>" +
-                    escapeHtml(a.subjectCode) +
-                    "</strong> — " +
-                    escapeHtml(a.day) +
-                    " " +
-                    escapeHtml(a.startTime) +
-                    "–" +
-                    escapeHtml(a.endTime) +
-                    " · " +
-                    escapeHtml(a.facultyName) +
-                    " · " +
-                    escapeHtml(a.roomLabel) +
-                    "</li>"
-                  );
-                })
-                .join("");
-              return (
-                "<div style=\"margin:0.5rem 0 0.75rem\">" +
-                "<div class=\"conflict-title\">" +
-                escapeHtml(block.previewBlockName || "Block") +
-                " · score " +
-                escapeHtml(block.score) +
-                "</div>" +
-                "<ul>" +
-                rows +
-                "</ul></div>"
-              );
-            })
-            .join("");
-          return (
-            '<div class="conflict-panel" style="margin-bottom:0.75rem">' +
-            "<div class=\"conflict-title\">Plan #" +
-            escapeHtml(plan.rank) +
-            " · score " +
-            escapeHtml(plan.score) +
-            " · " +
-            escapeHtml(plan.blockCount) +
-            " block(s)" +
-            (plan.daysLabel
-              ? " · " + escapeHtml(plan.daysLabel)
-              : plan.dayCount != null
-                ? " · " + escapeHtml(plan.dayCount) + " day(s)"
-                : "") +
-            "</div>" +
-            blockHtml +
-            '<button type="button" class="btn btn-small" data-save-plan="' +
-            idx +
-            '">Save plan (' +
-            escapeHtml((plan.previewBlockNames || []).join(", ")) +
-            ")</button>" +
-            "</div>"
-          );
-        })
-        .join("");
+      "<p class=\"empty-state\">Plans loaded but grid renderer is unavailable. Refresh the page.</p>";
   }
 
   document.getElementById("command-form").addEventListener("submit", async function (event) {
@@ -874,6 +844,8 @@
       const semester = term.semester || "1";
       document.getElementById("create-academicYear").value = year;
       document.getElementById("create-semester").value = semester;
+      document.getElementById("create-startTime").value = "07:00";
+      document.getElementById("create-endTime").value = "08:30";
       document.getElementById("filter-academicYear").value = year;
       document.getElementById("filter-semester").value = semester;
       await loadSchedules();

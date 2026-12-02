@@ -10,7 +10,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=parse-card-1" />
+    <link rel="stylesheet" href="css/app.css?v=redesign-1" />
     <script src="js/theme-boot.js"></script>
     <link rel="stylesheet" href="css/schedule-grid.css?v=tt-8" />
   </head>
@@ -34,7 +34,9 @@
             <h2>Student evaluation</h2>
             <p class="panel-sub">
               For the current semester, approve cleared students by year level and
-              Regular / Irregular status before class-block assignment.
+              Regular / Irregular status before class-block assignment on
+              <a class="text-link" href="enrollment.html">Class blocks / Enrollment</a>.
+              The student schedule appears after they are added to a block with confirmed meetings.
             </p>
           </div>
           <div class="panel-head-actions">
@@ -53,6 +55,15 @@
         </div>
 
         <form id="filter-form" class="filter-bar" style="margin-bottom: 1rem">
+          <label class="grow">
+            Search
+            <input
+              type="search"
+              id="filter-q"
+              placeholder="Name, school ID, or email…"
+              autocomplete="off"
+            />
+          </label>
           <label>
             Year level
             <select id="filter-yearLevel">
@@ -109,8 +120,8 @@
     </div>
 
     <script src="js/api.js"></script>
-    <script src="js/shell.js?v=nav-no-load-5"></script>
+    <script src="js/shell.js?v=redesign-1"></script>
     <script src="js/attendance-common.js"></script>
-    <script src="js/evaluation.js?v=card-sort-1"></script>
+    <script src="js/evaluation.js?v=eval-has-sched-1"></script>
   </body>
 </html>

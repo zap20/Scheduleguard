@@ -8,13 +8,51 @@
     return window.ScheduleGrid.compareCardLabels(a, b);
   }
 
+  const YEAR_LEVEL_ORDER = ["1st Year", "2nd Year", "3rd Year", "4th Year"];
+
+  function compareYearLevels(a, b) {
+    const ia = YEAR_LEVEL_ORDER.indexOf(a);
+    const ib = YEAR_LEVEL_ORDER.indexOf(b);
+    if (ia !== -1 && ib !== -1) {
+      return ia - ib;
+    }
+    return compareCardLabels(a, b);
+  }
+
+  function blockLetterSuffix(label) {
+    const m = String(label || "")
+      .toUpperCase()
+      .match(/(\d+)([A-Z])$/);
+    return m ? m[2] : "";
+  }
+
+  function blockSequence(row) {
+    const seq = Number(row.sequenceNumber);
+    if (Number.isFinite(seq) && seq > 0) {
+      return seq;
+    }
+    const fromLabel = String(row.blockLabel || row.name || "").match(/(\d+)[A-Z]?$/i);
+    if (fromLabel) {
+      return parseInt(fromLabel[1], 10);
+    }
+    const n = parseInt(row.blockNumber, 10);
+    return Number.isFinite(n) ? n : 0;
+  }
+
   function compareBlockCards(a, b) {
-    const na = parseInt(a.blockNumber, 10);
-    const nb = parseInt(b.blockNumber, 10);
-    const aOk = Number.isFinite(na);
-    const bOk = Number.isFinite(nb);
-    if (aOk && bOk && na !== nb) return na - nb;
-    if (aOk !== bOk) return aOk ? -1 : 1;
+    const sa = blockSequence(a);
+    const sb = blockSequence(b);
+    if (sa !== sb) {
+      return sa - sb;
+    }
+    const letter = blockLetterSuffix(a.blockLabel || a.name).localeCompare(
+      blockLetterSuffix(b.blockLabel || b.name),
+      undefined,
+      { sensitivity: "base" }
+    );
+    if (letter !== 0) {
+      return letter;
+    }
     return compareCardLabels(a.name, b.name);
   }
   const user = await Att.requireRole(["Dean"]);
@@ -48,10 +86,28 @@
   const blockScheduleGrid = document.getElementById("block-schedule-grid");
   const blockScheduleBody = document.getElementById("block-schedule-body");
   const blockScheduleEmpty = document.getElementById("block-schedule-empty");
+  const blockDeleteBtn = document.getElementById("block-delete-btn");
+  const subjectAlert = document.getElementById("subject-alert");
+  const subjectSuccess = document.getElementById("subject-success");
+  const subjectCardsEl = document.getElementById("subject-cards");
+  const subjectEmpty = document.getElementById("subject-empty");
+  const subjectCardsView = document.getElementById("subject-cards-view");
+  const subjectDetailView = document.getElementById("subject-detail-view");
+  const subjectListPanel = document.getElementById("subject-list-panel");
+  const subjectDetailTitle = document.getElementById("subject-detail-title");
+  const subjectDetailSub = document.getElementById("subject-detail-sub");
+  const subjectScheduleGrid = document.getElementById("subject-schedule-grid");
+  const subjectScheduleBody = document.getElementById("subject-schedule-body");
+  const subjectScheduleEmpty = document.getElementById("subject-schedule-empty");
+  const subjectDeleteBtn = document.getElementById("subject-delete-btn");
   const modal = document.getElementById("create-modal");
   let yearLevels = [];
   let timetableLoaded = false;
   let allBlocks = [];
+  let activeBlockId = "";
+  let activeBlockName = "";
+  let activeSubjectBlockId = "";
+  let activeSubjectBlockName = "";
   let pendingImportFile = null;
   let pendingImportSheet = "";
   let enrolledRows = [];
@@ -99,6 +155,29 @@
     blocksSuccess.classList.remove("show");
   }
 
+  function showSubjectError(message) {
+    if (!subjectAlert) return;
+    if (subjectSuccess) subjectSuccess.classList.remove("show");
+    subjectAlert.textContent = message;
+    subjectAlert.classList.add("show");
+  }
+
+  function showSubjectSuccess(message) {
+    if (!subjectSuccess) return;
+    if (subjectAlert) subjectAlert.classList.remove("show");
+    subjectSuccess.textContent = message;
+    subjectSuccess.classList.add("show");
+  }
+
+  function hideSubjectMessages() {
+    if (subjectAlert) subjectAlert.classList.remove("show");
+    if (subjectSuccess) subjectSuccess.classList.remove("show");
+  }
+
+  function isIrregularBlock(row) {
+    return String(row.studentType || "").toLowerCase() === "irregular";
+  }
+
   function setPane(pane) {
     document.querySelectorAll(".module-tab").forEach(function (tab) {
       tab.classList.toggle("is-active", tab.getAttribute("data-pane") === pane);
@@ -112,13 +191,16 @@
         alertEl.classList.add("show");
       });
     }
+    if (pane === "subject") {
+      renderSubjectOfferings(allBlocks);
+    }
     if (window.location.hash !== "#" + pane) {
       history.replaceState(null, "", "#" + pane);
     }
   }
 
   function fillYearSelects(levels) {
-    yearLevels = levels || [];
+    yearLevels = (levels || []).slice().sort(compareYearLevels);
     const filter = document.getElementById("filter-yearLevel");
     const create = document.getElementById("create-yearLevel");
     const keep = filter.value;
@@ -142,11 +224,51 @@
     return name !== "" ? name : "TBF";
   }
 
+  function formatBlockHours(hours) {
+    const h = Number(hours) || 0;
+    if (h <= 0) {
+      return "0 h";
+    }
+    return (Math.round(h * 10) / 10) + " h";
+  }
+
+  function meetingDurationMinutes(startTime, endTime) {
+    const startParts = String(startTime || "").split(":");
+    const endParts = String(endTime || "").split(":");
+    if (startParts.length < 2 || endParts.length < 2) {
+      return 0;
+    }
+    const startMin = Number(startParts[0]) * 60 + Number(startParts[1]);
+    const endMin = Number(endParts[0]) * 60 + Number(endParts[1]);
+    return endMin > startMin ? endMin - startMin : 0;
+  }
+
+  function schedulesTotalHours(rows) {
+    let minutes = 0;
+    (rows || []).forEach(function (row) {
+      minutes += meetingDurationMinutes(row.startTime, row.endTime);
+    });
+    return Math.round((minutes / 60) * 10) / 10;
+  }
+
   function blockCardHtml(row) {
     const meetings = Number(row.scheduleCount) || 0;
     const students = Number(row.memberCount) || 0;
-    const type = (row.studentType || "regular").toString();
+      const type = (row.studentType || "regular").toString();
+    const sda = !!row.isSda;
+    const totalHours = formatBlockHours(row.totalHours);
+    const capClass = window.ScheduleGrid.blockCapacityCardClass(
+      students,
+      row.capacityStatus
+    );
+    const capSuffix = window.ScheduleGrid.blockCapacityStatSuffix(
+      students,
+      row.capacitySoft,
+      row.capacityMax
+    );
     const status =
+      totalHours +
+      " total · " +
       meetings +
       " meeting" +
       (meetings === 1 ? "" : "s") +
@@ -154,21 +276,27 @@
       students +
       " student" +
       (students === 1 ? "" : "s") +
+      capSuffix +
       " · " +
-      type;
+      type +
+      (sda ? " · SDA preferred (no Saturday)" : "");
     return (
-      '<button type="button" class="schedule-pick-card" data-block-id="' +
+      '<button type="button" class="schedule-pick-card' +
+      (sda ? " schedule-pick-card--sda" : "") +
+      (capClass ? " " + capClass : "") +
+      '" data-block-id="' +
       escapeHtml(row.uid) +
       '" data-block-name="' +
       escapeHtml(row.name) +
       '">' +
       '<span class="schedule-pick-card__eyebrow">' +
       escapeHtml(row.yearLevel || "Class block") +
+      (sda ? " · SDA preferred" : "") +
       " · " +
       escapeHtml(row.status || "Active") +
       "</span>" +
       '<span class="schedule-pick-card__title">' +
-      escapeHtml(row.name) +
+      escapeHtml(row.name + (row.yearLevel ? " (" + row.yearLevel + ")" : "")) +
       "</span>" +
       '<span class="schedule-pick-card__stat">' +
       escapeHtml(status) +
@@ -184,6 +312,11 @@
     blocksListPanel.hidden = true;
     blockScheduleGrid.innerHTML = "";
     blockScheduleBody.innerHTML = "";
+    activeBlockId = "";
+    activeBlockName = "";
+    if (blockDeleteBtn) {
+      blockDeleteBtn.hidden = true;
+    }
   }
 
   function renderBlocks(list) {
@@ -205,7 +338,7 @@
       if (!groups[key]) groups[key] = [];
       groups[key].push(row);
     });
-    const order = Object.keys(groups).sort(compareCardLabels);
+    const order = Object.keys(groups).sort(compareYearLevels);
 
     blocksCardsEl.className = "";
     blocksCardsEl.innerHTML = order
@@ -216,9 +349,16 @@
           .map(blockCardHtml)
           .join("");
         return (
-          '<section class="room-grid-section">' +
-          '<h3 class="room-grid-section__label">' +
+          '<section class="room-grid-section room-grid-section--split">' +
+          '<h3 class="room-grid-section__label room-grid-section__label--split">' +
+          "<span>" +
           escapeHtml(key) +
+          "</span>" +
+          '<span class="room-grid-section__count">' +
+          groups[key].length +
+          " block" +
+          (groups[key].length === 1 ? "" : "s") +
+          "</span>" +
           "</h3>" +
           '<div class="schedule-card-grid">' +
           cards +
@@ -237,17 +377,97 @@
     });
   }
 
+  function showSubjectCards() {
+    if (!subjectCardsView) return;
+    subjectCardsView.hidden = false;
+    if (subjectDetailView) subjectDetailView.hidden = true;
+    if (subjectListPanel) subjectListPanel.hidden = true;
+    if (subjectScheduleGrid) subjectScheduleGrid.innerHTML = "";
+    if (subjectScheduleBody) subjectScheduleBody.innerHTML = "";
+    activeSubjectBlockId = "";
+    activeSubjectBlockName = "";
+    if (subjectDeleteBtn) {
+      subjectDeleteBtn.hidden = true;
+    }
+  }
+
+  function renderSubjectOfferings(list) {
+    const offerings = (list || []).filter(isIrregularBlock);
+    const countEl = document.getElementById("subject-count");
+    if (countEl) countEl.textContent = String(offerings.length);
+    if (!subjectCardsEl) return;
+    showSubjectCards();
+
+    if (!offerings.length) {
+      subjectCardsEl.className = "schedule-card-grid";
+      subjectCardsEl.innerHTML = "";
+      if (subjectEmpty) subjectEmpty.hidden = false;
+      return;
+    }
+    if (subjectEmpty) subjectEmpty.hidden = true;
+
+    const groups = {};
+    offerings.forEach(function (row) {
+      const key = row.yearLevel || "Other";
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(row);
+    });
+    const order = Object.keys(groups).sort(compareYearLevels);
+
+    subjectCardsEl.className = "";
+    subjectCardsEl.innerHTML = order
+      .map(function (key) {
+        const cards = groups[key]
+          .slice()
+          .sort(compareBlockCards)
+          .map(blockCardHtml)
+          .join("");
+        return (
+          '<section class="room-grid-section room-grid-section--split">' +
+          '<h3 class="room-grid-section__label room-grid-section__label--split">' +
+          "<span>" +
+          escapeHtml(key) +
+          "</span>" +
+          '<span class="room-grid-section__count">' +
+          groups[key].length +
+          " offering" +
+          (groups[key].length === 1 ? "" : "s") +
+          "</span>" +
+          "</h3>" +
+          '<div class="schedule-card-grid">' +
+          cards +
+          "</div></section>"
+        );
+      })
+      .join("");
+
+    subjectCardsEl.querySelectorAll(".schedule-pick-card").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        openSubjectBlockSchedule(
+          btn.getAttribute("data-block-id"),
+          btn.getAttribute("data-block-name") || "Offering"
+        );
+      });
+    });
+  }
+
   async function openBlockSchedule(classBlockId, blockName) {
     hideBlocksMessages();
     blocksCardsView.hidden = true;
     blocksDetailView.hidden = false;
     blocksListPanel.hidden = false;
+    activeBlockId = classBlockId;
+    activeBlockName = blockName;
 
     blockDetailTitle.textContent = blockName;
     blockDetailSub.textContent = "Class block weekly grid";
     blockScheduleGrid.innerHTML = "";
     blockScheduleBody.innerHTML = "";
     blockScheduleEmpty.hidden = true;
+    if (blockDeleteBtn) {
+      blockDeleteBtn.hidden = false;
+      blockDeleteBtn.disabled = false;
+    }
 
     try {
       const res = await Api.api(
@@ -255,21 +475,29 @@
           encodeURIComponent(classBlockId)
       );
       const rows = res.data.schedules || [];
+      const totalHours = formatBlockHours(
+        res.data.totalHours != null ? res.data.totalHours : schedulesTotalHours(rows)
+      );
       const meta = allBlocks.find(function (b) {
         return String(b.uid) === String(classBlockId);
       });
       if (meta) {
+        const sdaNote = meta.isSda ? " · SDA preferred (no Saturday)" : "";
         blockDetailSub.textContent =
           (meta.yearLevel || "") +
           " · " +
           (meta.studentType || "regular") +
+          sdaNote +
           " · " +
+          totalHours +
+          " total · " +
           (Number(meta.memberCount) || 0) +
           " student(s) · " +
           rows.length +
           " meeting(s)";
       } else {
-        blockDetailSub.textContent = rows.length + " meeting(s)";
+        blockDetailSub.textContent =
+          totalHours + " total · " + rows.length + " meeting(s)";
       }
 
       if (!rows.length) {
@@ -285,7 +513,10 @@
             endTime: row.endTime,
             label: window.ScheduleGrid.meetingGridLabel(row, { excelStyle: true }),
           };
-        })
+        }),
+        meta && meta.isSda
+          ? { days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sun"] }
+          : {}
       );
       blockScheduleBody.innerHTML = rows
         .map(function (row) {
@@ -323,6 +554,109 @@
     }
   }
 
+  async function openSubjectBlockSchedule(classBlockId, blockName) {
+    hideSubjectMessages();
+    if (subjectCardsView) subjectCardsView.hidden = true;
+    if (subjectDetailView) subjectDetailView.hidden = false;
+    if (subjectListPanel) subjectListPanel.hidden = false;
+    activeSubjectBlockId = classBlockId;
+    activeSubjectBlockName = blockName;
+
+    if (subjectDetailTitle) subjectDetailTitle.textContent = blockName;
+    if (subjectDetailSub) subjectDetailSub.textContent = "Subject offering weekly grid";
+    if (subjectScheduleGrid) subjectScheduleGrid.innerHTML = "";
+    if (subjectScheduleBody) subjectScheduleBody.innerHTML = "";
+    if (subjectScheduleEmpty) subjectScheduleEmpty.hidden = true;
+    if (subjectDeleteBtn) {
+      subjectDeleteBtn.hidden = false;
+      subjectDeleteBtn.disabled = false;
+    }
+
+    try {
+      const res = await Api.api(
+        "/class-blocks/schedules.php?classBlockId=" +
+          encodeURIComponent(classBlockId)
+      );
+      const rows = res.data.schedules || [];
+      const totalHours = formatBlockHours(
+        res.data.totalHours != null ? res.data.totalHours : schedulesTotalHours(rows)
+      );
+      const meta = allBlocks.find(function (b) {
+        return String(b.uid) === String(classBlockId);
+      });
+      if (subjectDetailSub) {
+        if (meta) {
+          subjectDetailSub.textContent =
+            (meta.yearLevel || "") +
+            " · irregular · " +
+            totalHours +
+            " total · " +
+            (Number(meta.memberCount) || 0) +
+            " student(s) · " +
+            rows.length +
+            " meeting(s)";
+        } else {
+          subjectDetailSub.textContent =
+            totalHours + " total · " + rows.length + " meeting(s)";
+        }
+      }
+
+      if (!rows.length) {
+        if (subjectScheduleEmpty) subjectScheduleEmpty.hidden = false;
+        return;
+      }
+
+      if (subjectScheduleGrid) {
+        subjectScheduleGrid.innerHTML = window.renderScheduleGrid(
+          rows.map(function (row) {
+            return {
+              day: row.day,
+              startTime: row.startTime,
+              endTime: row.endTime,
+              label: window.ScheduleGrid.meetingGridLabel(row, { excelStyle: true }),
+            };
+          }),
+          {}
+        );
+      }
+      if (subjectScheduleBody) {
+        subjectScheduleBody.innerHTML = rows
+          .map(function (row) {
+            return (
+              "<tr>" +
+              "<td class=\"cell-strong\">" +
+              escapeHtml(row.subjectCode) +
+              '<div class="cell-muted">' +
+              escapeHtml(row.subjectName) +
+              "</div></td>" +
+              "<td>" +
+              escapeHtml(instructorLabel(row)) +
+              "</td>" +
+              "<td>" +
+              escapeHtml(row.day) +
+              "</td>" +
+              "<td>" +
+              escapeHtml(row.startTime) +
+              "–" +
+              escapeHtml(row.endTime) +
+              "</td>" +
+              "<td>" +
+              escapeHtml(window.ScheduleGrid.formatScheduleRoom(row) || row.roomLabel) +
+              "</td>" +
+              "<td>" +
+              statusBadge(row.status) +
+              "</td>" +
+              "</tr>"
+            );
+          })
+          .join("");
+      }
+    } catch (err) {
+      showSubjectCards();
+      showSubjectError(err.message || "Unable to load subject offering.");
+    }
+  }
+
   async function loadBlocks() {
     hideBlocksMessages();
     const params = new URLSearchParams();
@@ -334,10 +668,13 @@
     if (term) {
       const label = term.label || "Sem " + term.semester;
       document.getElementById("blocks-term-chip").textContent = label;
+      const subjectChip = document.getElementById("subject-term-chip");
+      if (subjectChip) subjectChip.textContent = label;
       document.getElementById("term-chip").textContent = label;
     }
     fillYearSelects(res.data.yearLevels || []);
     renderBlocks(res.data.blocks || []);
+    renderSubjectOfferings(res.data.blocks || []);
   }
 
   function toGridBlocks(rows) {
@@ -483,13 +820,16 @@
               .map(studentCardHtml)
               .join("");
             return (
-              '<section class="room-grid-section">' +
-              '<h3 class="room-grid-section__label">' +
+              '<section class="room-grid-section room-grid-section--split">' +
+              '<h3 class="room-grid-section__label room-grid-section__label--split">' +
+              "<span>" +
               escapeHtml(yearLevel) +
-              " · " +
+              "</span>" +
+              '<span class="room-grid-section__count">' +
               bySchoolYear[schoolYear][yearLevel].length +
               " student" +
               (bySchoolYear[schoolYear][yearLevel].length === 1 ? "" : "s") +
+              "</span>" +
               "</h3>" +
               '<div class="schedule-card-grid">' +
               cards +
@@ -632,11 +972,15 @@
     summary.innerHTML =
       "<strong>" +
       escapeHtml(String(conflicts.length)) +
-      " room conflict(s)</strong> — " +
+      " meeting(s) still missing</strong> because the Excel room is already used. " +
       escapeHtml(String(data.okCount || 0)) +
-      " meeting(s) are free to import. Affected: " +
+      " meeting(s) can import as listed" +
+      (data.alreadyImportedCount
+        ? ", " + escapeHtml(String(data.alreadyImportedCount)) + " already in the system"
+        : "") +
+      ". Affected: " +
       escapeHtml(blockList) +
-      ".";
+      ". Choose <strong>Yes, find vacant rooms</strong> to fill those missing classes.";
     body.innerHTML = conflicts
       .map(function (row) {
         return (
@@ -718,6 +1062,9 @@
         (result.data.skippedIrregCount
           ? ", " + result.data.skippedIrregCount + " IRREG meeting(s) skipped"
           : "") +
+        (result.data.alreadyImportedCount
+          ? ", " + result.data.alreadyImportedCount + " already in the system"
+          : "") +
         "." +
         (failed.length
           ? "<ul>" +
@@ -789,7 +1136,8 @@
         renderImportConflicts(result.data);
         showBlocksError(
           conflicts.length +
-            " room conflict(s) found. Review the year and block below, then choose whether to find vacant rooms."
+            " missing meeting(s) need a vacant room (Excel room is already used by another block). " +
+            "Choose Yes to import them into free rooms."
         );
         return;
       }
@@ -818,6 +1166,77 @@
     showBlocksCards();
   });
 
+  const subjectBackBtn = document.getElementById("subject-back-to-cards");
+  if (subjectBackBtn) {
+    subjectBackBtn.addEventListener("click", function () {
+      showSubjectCards();
+    });
+  }
+
+  if (blockDeleteBtn) {
+    blockDeleteBtn.addEventListener("click", async function () {
+      if (!activeBlockId) {
+        return;
+      }
+      const label = activeBlockName || "this block";
+      const ok = window.confirm(
+        "Delete \"" +
+          label +
+          "\"?\n\nThis removes all meetings and unassigns students from the block. This cannot be undone."
+      );
+      if (!ok) {
+        return;
+      }
+      blockDeleteBtn.disabled = true;
+      try {
+        const res = await Api.api("/class-blocks/delete.php", {
+          method: "POST",
+          body: JSON.stringify({ classBlockId: activeBlockId }),
+        });
+        showBlocksSuccess(
+          "Deleted \"" + (res.data.blockName || label) + "\"."
+        );
+        showBlocksCards();
+        await loadBlocks();
+      } catch (err) {
+        showBlocksError(err.message || "Unable to delete class block.");
+        blockDeleteBtn.disabled = false;
+      }
+    });
+  }
+
+  if (subjectDeleteBtn) {
+    subjectDeleteBtn.addEventListener("click", async function () {
+      if (!activeSubjectBlockId) {
+        return;
+      }
+      const label = activeSubjectBlockName || "this offering";
+      const ok = window.confirm(
+        "Delete \"" +
+          label +
+          "\"?\n\nThis removes all meetings and unassigns students from the offering. This cannot be undone."
+      );
+      if (!ok) {
+        return;
+      }
+      subjectDeleteBtn.disabled = true;
+      try {
+        const res = await Api.api("/class-blocks/delete.php", {
+          method: "POST",
+          body: JSON.stringify({ classBlockId: activeSubjectBlockId }),
+        });
+        showSubjectSuccess(
+          "Deleted \"" + (res.data.blockName || label) + "\"."
+        );
+        showSubjectCards();
+        await loadBlocks();
+      } catch (err) {
+        showSubjectError(err.message || "Unable to delete subject offering.");
+        subjectDeleteBtn.disabled = false;
+      }
+    });
+  }
+
   document.getElementById("create-form").addEventListener("submit", async function (e) {
     e.preventDefault();
     const btn = document.getElementById("create-submit");
@@ -831,6 +1250,9 @@
       const name = document.getElementById("create-name").value.trim();
       if (num) payload.blockNumber = Number(num);
       if (name) payload.name = name;
+      if (document.getElementById("create-sda") && document.getElementById("create-sda").checked) {
+        payload.isSda = true;
+      }
       const res = await Api.api("/class-blocks/create.php", {
         method: "POST",
         body: JSON.stringify(payload),
@@ -860,9 +1282,30 @@
           await loadBlocks();
         },
       });
+      window.ScheduleCommandPanel.bind({
+        api: Api,
+        ids: {
+          form: "subject-command-form",
+          text: "subject-command-text",
+          parseCard: "subject-command-parse-card",
+          confirmSummary: "subject-command-confirm-summary",
+          parseDetails: "subject-command-parse-details",
+          semesterWrap: "subject-command-semester-wrap",
+          semester: "subject-command-semester",
+          cancel: "subject-command-cancel-parse",
+          generate: "subject-command-confirm-generate",
+          options: "subject-command-options",
+        },
+        onError: showSubjectError,
+        onSuccess: showSubjectSuccess,
+        onSaved: async function () {
+          await loadBlocks();
+        },
+      });
     }
     const hash = (window.location.hash || "#blocks").replace("#", "");
-    setPane(hash === "timetable" ? "timetable" : "blocks");
+    const panes = { blocks: true, subject: true, timetable: true };
+    setPane(panes[hash] ? hash : "blocks");
   } catch (err) {
     showBlocksError(err.message || "Unable to load student schedule module.");
   }

@@ -55,9 +55,9 @@
   position: sticky;
   left: 0;
   z-index: 4;
-  width: 7.5rem;
-  min-width: 7.5rem;
-  max-width: 7.5rem;
+  width: 8.75rem;
+  min-width: 8.75rem;
+  max-width: 8.75rem;
   background: var(--surface);
   color: var(--ink-soft);
   font-weight: 600;
@@ -292,6 +292,31 @@ html:not([data-theme]) .schedule-grid thead .sg-time {
   color: var(--danger);
 }
 
+.schedule-pick-card--sda .schedule-pick-card__eyebrow {
+  color: color-mix(in srgb, var(--accent) 80%, var(--ink-soft));
+}
+
+.schedule-pick-card--over-cap {
+  border-color: color-mix(in srgb, #e67e22 58%, var(--line));
+  background: color-mix(in srgb, var(--surface) 82%, #e67e22 18%);
+}
+
+.schedule-pick-card--over-cap .schedule-pick-card__eyebrow,
+.schedule-pick-card--over-cap .schedule-pick-card__cta {
+  color: #c05621;
+}
+
+.schedule-pick-card--at-max {
+  border-color: color-mix(in srgb, var(--danger) 62%, var(--line));
+  background: color-mix(in srgb, var(--surface) 80%, var(--danger) 20%);
+}
+
+.schedule-pick-card--at-max .schedule-pick-card__eyebrow,
+.schedule-pick-card--at-max .schedule-pick-card__title,
+.schedule-pick-card--at-max .schedule-pick-card__cta {
+  color: var(--danger);
+}
+
 .schedule-pick-card--full {
   border-color: color-mix(in srgb, var(--ok) 35%, var(--line));
 }
@@ -353,6 +378,49 @@ html[data-theme="dark"] .schedule-pick-card__cta {
   color: var(--ink-soft);
 }
 
+.room-grid-section--split {
+  margin-top: 1.65rem;
+  margin-bottom: 1.5rem;
+  padding-top: 0.15rem;
+}
+
+.room-grid-section--split:first-child {
+  margin-top: 0;
+}
+
+.room-grid-section__label--split {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin: 0 0 1rem;
+  padding: 0.7rem 1rem;
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  text-transform: none;
+  color: var(--ink);
+  background: rgba(11, 110, 110, 0.12);
+  border: 1px solid rgba(11, 110, 110, 0.22);
+  border-left: 5px solid var(--brand, #0b6e6e);
+  border-radius: 12px;
+}
+
+html[data-theme="dark"] .room-grid-section__label--split {
+  background: rgba(45, 212, 191, 0.12);
+  border-color: rgba(45, 212, 191, 0.28);
+}
+
+.room-grid-section__count {
+  flex-shrink: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
 .room-grid-section__title {
   margin: 0 0 0.85rem;
   font-size: 1.05rem;
@@ -392,6 +460,57 @@ html[data-theme="dark"] .schedule-pick-card__cta {
   margin: 0;
   font-size: 1.45rem;
   color: var(--ink);
+}
+
+.faculty-tt-detail-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.sg-page-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0 0 0.85rem;
+}
+
+.sg-page-btn {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 0.4rem 0.85rem;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sg-page-btn:hover {
+  border-color: color-mix(in srgb, var(--accent, #0b6e6e) 45%, var(--line));
+}
+
+.sg-page-btn.is-active {
+  background: var(--accent, #0b6e6e);
+  border-color: var(--accent, #0b6e6e);
+  color: #fff;
+}
+
+.btn-danger {
+  background: transparent;
+  color: var(--danger);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--line));
+}
+
+.btn-danger:hover {
+  filter: none;
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  transform: translateY(-1px);
 }
 
 /* Match faculty timetable panel width inside View schedule */

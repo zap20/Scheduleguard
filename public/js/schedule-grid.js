@@ -4,8 +4,8 @@
  * Usage:
  *   const html = ScheduleGrid.renderScheduleGrid(classBlocks, {
  *     startHour: 7,          // inclusive, default 7 (7:00 AM)
- *     endHour: 20.5,         // exclusive end as hour+fraction, default 20.5 (8:30 PM)
- *     // or: startTime: "07:00", endTime: "20:30"
+ *     endHour: 21,           // exclusive end as hour+fraction, default 21 (9:00 PM)
+ *     // or: startTime: "07:00", endTime: "21:00"
  *   });
  *   container.innerHTML = html;
  *
@@ -21,6 +21,12 @@
   "use strict";
 
   const DAY_ORDER = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const GRID_DAY_START_MINUTES = 7 * 60;
+  const GRID_DAY_END_MINUTES = 21 * 60;
+  const DEFAULT_GRID_OPTIONS = {
+    startTime: "07:00",
+    endTime: "21:00",
+  };
   const DAY_ALIASES = {
     mon: "Mon",
     monday: "Mon",
@@ -45,15 +51,28 @@
     return String(n).padStart(2, "0");
   }
 
-  function minutesToLabel(totalMinutes) {
-    const h24 = Math.floor(totalMinutes / 60);
+  function timePeriod(totalMinutes) {
+    const h24 = Math.floor(totalMinutes / 60) % 24;
+    return h24 >= 12 ? "PM" : "AM";
+  }
+
+  function minutesToClock(totalMinutes) {
+    const h24 = Math.floor(totalMinutes / 60) % 24;
     const m = totalMinutes % 60;
-    const suffix = h24 >= 12 ? "PM" : "AM";
     const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-    return h12 + ":" + pad2(m) + " " + suffix;
+    return pad2(h12) + ":" + pad2(m);
+  }
+
+  function minutesToLabel(totalMinutes) {
+    return minutesToClock(totalMinutes) + " " + timePeriod(totalMinutes);
   }
 
   function formatSlotRange(startMin, endMin) {
+    const startPeriod = timePeriod(startMin);
+    const endPeriod = timePeriod(endMin);
+    if (startPeriod === endPeriod) {
+      return minutesToClock(startMin) + "-" + minutesToClock(endMin) + " " + startPeriod;
+    }
     return minutesToLabel(startMin) + "–" + minutesToLabel(endMin);
   }
 
@@ -73,8 +92,8 @@
       let h = parseInt(ampm[1], 10);
       const m = parseInt(ampm[2], 10);
       const ap = ampm[4].toLowerCase();
-      if (h === 12) h = 0;
-      if (ap === "pm") h += 12;
+      if (ap === "am" && h === 12) h = 0;
+      else if (ap === "pm" && h !== 12) h += 12;
       return h * 60 + m;
     }
 
@@ -298,7 +317,7 @@
       if (maxEnd === null || endMin > maxEnd) maxEnd = endMin;
     });
     if (minStart === null || maxEnd === null) {
-      return { start: 7 * 60, end: 20 * 60 + 30 };
+      return { start: GRID_DAY_START_MINUTES, end: GRID_DAY_END_MINUTES };
     }
     const pad = padMinutes == null ? 30 : padMinutes;
     const start = Math.max(0, Math.floor((minStart - pad) / 30) * 30);
@@ -349,19 +368,19 @@
     if (hasExplicitRange) {
       rangeStart = hourOptionToMinutes(
         options.startTime !== undefined ? options.startTime : options.startHour,
-        7 * 60
+        GRID_DAY_START_MINUTES
       );
       rangeEnd = hourOptionToMinutes(
         options.endTime !== undefined ? options.endTime : options.endHour,
-        20 * 60 + 30
+        GRID_DAY_END_MINUTES
       );
     } else if (options.fitToBlocks === true) {
       const fitted = computeFitRange(classBlocks, options.fitPaddingMinutes);
       rangeStart = fitted.start;
       rangeEnd = fitted.end;
     } else {
-      rangeStart = 7 * 60;
-      rangeEnd = 20 * 60 + 30;
+      rangeStart = GRID_DAY_START_MINUTES;
+      rangeEnd = GRID_DAY_END_MINUTES;
     }
 
     if (rangeEnd <= rangeStart + 30) {
@@ -508,11 +527,113 @@
     });
   }
 
+  function scheduleOccupiesRoom(row) {
+    if (!row || typeof row !== "object") return false;
+    return String(row.roomId || "").trim() !== "";
+  }
+
+  function meetingsTimeOverlap(a, b) {
+    if (!a || !b) return false;
+    const dayA = normalizeDay(a.day);
+    const dayB = normalizeDay(b.day);
+    if (!dayA || !dayB || dayA !== dayB) return false;
+    const aStart = parseTimeToMinutes(a.startTime);
+    const aEnd = parseTimeToMinutes(a.endTime);
+    const bStart = parseTimeToMinutes(b.startTime);
+    const bEnd = parseTimeToMinutes(b.endTime);
+    if (aStart == null || aEnd == null || bStart == null || bEnd == null) {
+      return false;
+    }
+    return aStart < bEnd && bStart < aEnd;
+  }
+
+  function partitionMeetingsIntoPages(rows) {
+    const pages = [];
+    const sorted = (rows || []).slice().sort(function (a, b) {
+      const da = DAY_ORDER.indexOf(normalizeDay(a.day) || "");
+      const db = DAY_ORDER.indexOf(normalizeDay(b.day) || "");
+      if (da !== db) return da - db;
+      return (parseTimeToMinutes(a.startTime) || 0) - (parseTimeToMinutes(b.startTime) || 0);
+    });
+    sorted.forEach(function (row) {
+      for (let i = 0; i < pages.length; i += 1) {
+        const clash = pages[i].some(function (existing) {
+          return meetingsTimeOverlap(existing, row);
+        });
+        if (!clash) {
+          pages[i].push(row);
+          return;
+        }
+      }
+      pages.push([row]);
+    });
+    return pages.length ? pages : [[]];
+  }
+
+  function roomAllowsOverlap(room) {
+    if (!room || typeof room !== "object") return false;
+    if (
+      room.allowOverlap === true ||
+      room.allowOverlap === 1 ||
+      room.allowOverlap === "1"
+    ) {
+      return true;
+    }
+    if (
+      room.allowOverlap === false ||
+      room.allowOverlap === 0 ||
+      room.allowOverlap === "0"
+    ) {
+      return false;
+    }
+    const parts = [room.building, room.name, room.label];
+    return parts.some(function (part) {
+      const compact = String(part || "")
+        .replace(/\s+/g, "")
+        .toUpperCase();
+      return /^(GYM|FIELD|SEAIT)\d*$/.test(compact);
+    }) || String(room.building || "").trim().toLowerCase() === "campus";
+  }
+
+  function overlapPageBaseName(room) {
+    const name = String((room && (room.name || room.label)) || "Room").trim();
+    const compact = name.replace(/\s+/g, "");
+    const match = compact.match(/^(GYM|FIELD|SEAIT)\d*$/i);
+    if (match) return match[1].toUpperCase();
+    const building = String((room && room.building) || "").trim();
+    const buildingMatch = building.replace(/\s+/g, "").match(/^(GYM|FIELD|SEAIT)\d*$/i);
+    if (buildingMatch) return buildingMatch[1].toUpperCase();
+    return name.replace(/\s+\d+$/, "") || "Room";
+  }
+
+  function overlapPageLabel(room, pageIndex) {
+    return overlapPageBaseName(room) + " " + (pageIndex + 1);
+  }
+
+  function inferRoomFromMeetings(rows) {
+    const row = (rows || []).find(function (item) {
+      return item && (item.roomName || item.roomLabel || item.roomBuilding || item.roomId);
+    });
+    if (!row) return null;
+    return {
+      uid: String(row.roomId || ""),
+      name: String(row.roomName || ""),
+      building: String(row.roomBuilding || ""),
+      label: String(row.roomLabel || ""),
+    };
+  }
+
   function formatScheduleRoom(row) {
     if (!row || typeof row !== "object") return "";
+    if (!scheduleOccupiesRoom(row)) {
+      return "";
+    }
     const building = String(row.roomBuilding || "").trim();
     const name = String(row.roomName || "").trim();
     const label = String(row.roomLabel || "").trim();
+    if (/^no room$/i.test(label) || label === "/") {
+      return "";
+    }
     if (/^(CL|MST|JST)$/i.test(building) && name) {
       return building.toUpperCase() + " " + name;
     }
@@ -560,14 +681,43 @@
     });
   }
 
+  /** Class block enrollment: soft 40, max 50. */
+  function blockCapacityCardClass(memberCount, capacityStatus) {
+    const status = String(capacityStatus || "").toLowerCase();
+    if (status === "max") return "schedule-pick-card--at-max";
+    if (status === "over") return "schedule-pick-card--over-cap";
+    const n = Number(memberCount) || 0;
+    if (n >= 50) return "schedule-pick-card--at-max";
+    if (n > 40) return "schedule-pick-card--over-cap";
+    return "";
+  }
+
+  function blockCapacityStatSuffix(memberCount, softCap, maxCap) {
+    const n = Number(memberCount) || 0;
+    const soft = Number(softCap) || 40;
+    const max = Number(maxCap) || 50;
+    if (n >= max) return " · FULL " + n + "/" + max;
+    if (n > soft) return " · over cap " + n + "/" + soft;
+    return "";
+  }
+
   window.ScheduleGrid = {
     renderScheduleGrid: renderScheduleGrid,
     mountScheduleGrid: mountScheduleGrid,
     bindScheduleGridClicks: bindScheduleGridClicks,
     formatScheduleRoom: formatScheduleRoom,
+    scheduleOccupiesRoom: scheduleOccupiesRoom,
+    meetingsTimeOverlap: meetingsTimeOverlap,
+    partitionMeetingsIntoPages: partitionMeetingsIntoPages,
+    roomAllowsOverlap: roomAllowsOverlap,
+    overlapPageLabel: overlapPageLabel,
+    inferRoomFromMeetings: inferRoomFromMeetings,
     meetingGridLabel: meetingGridLabel,
     compareCardLabels: compareCardLabels,
+    blockCapacityCardClass: blockCapacityCardClass,
+    blockCapacityStatSuffix: blockCapacityStatSuffix,
     DAY_ORDER: DAY_ORDER.slice(),
+    DEFAULT_GRID_OPTIONS: DEFAULT_GRID_OPTIONS,
   };
 
   // Also expose the bare function name for callers that prefer it.

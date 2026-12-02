@@ -10,9 +10,9 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=nav-no-load-3" />
+    <link rel="stylesheet" href="css/app.css?v=redesign-1" />
     <script src="js/theme-boot.js"></script>
-    <link rel="stylesheet" href="css/schedule-grid.css?v=emp-status-1" />
+    <link rel="stylesheet" href="css/schedule-grid.css?v=split-label-1" />
   </head>
   <body>
     <div class="app-shell">
@@ -49,11 +49,16 @@
           </div>
         </div>
         <form id="load-command-form" class="stack-form inset-form">
-          <label>
+          <input type="hidden" id="load-faculty-id" name="facultyId" value="" />
+          <label class="grow student-search">
             Faculty
-            <select id="load-faculty-id" name="facultyId" required>
-              <option value="">Select faculty…</option>
-            </select>
+            <input
+              type="search"
+              id="load-faculty-search"
+              autocomplete="off"
+              placeholder="Search faculty…"
+            />
+            <ul id="load-faculty-search-results" class="student-search-results" hidden role="listbox"></ul>
           </label>
           <label>
             Command
@@ -181,10 +186,54 @@
       </section>
     </div>
 
+    <div id="remove-load-modal" class="modal confirm-modal" hidden>
+      <div class="modal-card" role="dialog" aria-labelledby="remove-load-title" aria-describedby="remove-load-summary">
+        <h3 id="remove-load-title">Remove faculty load</h3>
+        <p id="remove-load-summary" class="panel-sub"></p>
+        <p class="field-hint">
+          Only this time slot is affected. Other meetings for the same subject stay assigned.
+        </p>
+        <div class="confirm-choice-list" role="radiogroup" aria-label="What should happen to this meeting">
+          <label class="confirm-choice">
+            <input type="radio" name="remove-load-mode" value="tbf" checked />
+            <span>
+              <strong>Remove without assigning</strong>
+              <span class="field-hint">Return this meeting to TBF (unassigned).</span>
+            </span>
+          </label>
+          <label class="confirm-choice">
+            <input type="radio" name="remove-load-mode" value="reassign" />
+            <span>
+              <strong>Assign to another faculty</strong>
+              <span class="field-hint">Move this meeting to a faculty who is free at this time.</span>
+            </span>
+          </label>
+        </div>
+        <form class="stack-form" id="remove-load-form" onsubmit="return false;">
+          <label id="remove-load-faculty-wrap" class="grow student-search" hidden>
+            Faculty
+            <input type="hidden" id="remove-load-faculty-id" value="" />
+            <input
+              type="search"
+              id="remove-load-faculty-search"
+              autocomplete="off"
+              placeholder="Search faculty…"
+            />
+            <ul id="remove-load-faculty-search-results" class="student-search-results" hidden role="listbox"></ul>
+          </label>
+        </form>
+        <div id="remove-load-modal-error" class="alert alert-error" hidden></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="remove-load-cancel">Cancel</button>
+          <button type="button" class="btn" id="remove-load-confirm">Continue</button>
+        </div>
+      </div>
+    </div>
+
     <script src="js/api.js"></script>
-    <script src="js/shell.js?v=nav-no-load-5"></script>
+    <script src="js/shell.js?v=redesign-1"></script>
     <script src="js/attendance-common.js"></script>
-<script src="js/schedule-grid.js?v=single-remove-1"></script>
-<script src="js/faculty-schedule-dean.js?v=no-load-count-2"></script>
+<script src="js/schedule-grid.js?v=overlap-pages-2"></script>
+<script src="js/faculty-schedule-dean.js?v=split-label-1"></script>
   </body>
 </html>

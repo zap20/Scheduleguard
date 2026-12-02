@@ -1,0 +1,618 @@
+/* Role dashboards (app.html). Loaded after app.css; everything is scoped to .db-* */
+
+:root {
+  --db-paper: #eef2f5;
+  --db-surface: #ffffff;
+  --db-surface-2: #f3f6f8;
+  --db-seg: #ffffff;
+  --db-track: #e6ecf1;
+  --db-line: #e1e7ed;
+  --db-line-soft: #eef2f5;
+  --db-line-strong: #c5d0da;
+  --db-ink: #10233f;
+  --db-ink-soft: #3a4d68;
+  --db-link: #0b6e6e;
+  --db-button: #0b6e6e;
+  --db-hero: #0f2a3d;
+  --db-teal: #0b6e6e;
+  --db-teal-mid: #5fb3ae;
+  --db-amber: #e08a1e;
+  --db-navy: #10233f;
+  --db-red: #b42318;
+  --db-danger: #a11d12;
+  --db-danger-bg: #fff5f4;
+  --db-danger-line: #f5b5ae;
+  --db-ok: #05603a;
+  --db-ok-bg: #effaf4;
+  --db-ok-line: #a9dfc3;
+  --db-warn: #8a4a06;
+  --db-warn-bg: #fff8ec;
+  --db-warn-line: #f0d09a;
+}
+
+html[data-theme="dark"] {
+  --db-paper: #0f1724;
+  --db-surface: #152033;
+  --db-surface-2: #1d2a41;
+  --db-seg: #31435f;
+  --db-track: #26344c;
+  --db-line: #2a3a54;
+  --db-line-soft: #223049;
+  --db-line-strong: #566a88;
+  --db-ink: #e8eef6;
+  --db-ink-soft: #a9bad0;
+  --db-link: #5eead4;
+  --db-hero: #17384d;
+  --db-teal: #2dd4bf;
+  --db-teal-mid: #1f7f7a;
+  --db-navy: #a9bad0;
+  --db-red: #ef5a50;
+  --db-danger: #fca5a0;
+  --db-danger-bg: #2e1b22;
+  --db-danger-line: #743533;
+  --db-ok: #6ee7b7;
+  --db-ok-bg: #122b2a;
+  --db-ok-line: #23604c;
+  --db-warn: #fcd58b;
+  --db-warn-bg: #2f2818;
+  --db-warn-line: #6b5121;
+}
+
+body.db-page {
+  background: var(--db-paper);
+}
+
+body.db-page::before {
+  display: none;
+}
+
+.db-page .app-shell {
+  padding: 1.5rem 2rem 3rem;
+}
+
+.db-page .app-shell > * {
+  max-width: 1400px;
+}
+
+/* Page header: shell.js adds the CICT logo and theme button to .topbar-actions */
+.topbar.db-header {
+  align-items: flex-end;
+  margin-bottom: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.db-header__text {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.db-eyebrow {
+  margin: 0 0 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--db-ink-soft);
+}
+
+.topbar.db-header h1 {
+  font-size: 2rem;
+  line-height: 1.2;
+  color: var(--db-ink);
+}
+
+.db-header__blurb {
+  margin: 0.4rem 0 0;
+  color: var(--db-ink-soft);
+}
+
+.db-header .topbar-actions .brand-logo--cict {
+  width: 52px;
+}
+
+.db-root {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  color: var(--db-ink);
+}
+
+.db-root a:not(.db-btn) {
+  color: var(--db-link);
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+
+.db-root a:not(.db-btn):hover {
+  text-decoration: underline;
+}
+
+.db-page a:focus-visible,
+.db-page button:focus-visible,
+.db-page select:focus-visible {
+  outline: 2px solid var(--db-teal);
+  outline-offset: 2px;
+}
+
+.db-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 1.1rem;
+  border: 1px solid var(--db-button);
+  border-radius: 12px;
+  background: var(--db-button);
+  color: #ffffff;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.db-btn:hover {
+  filter: brightness(1.1);
+}
+
+.db-btn--outline {
+  border-color: var(--db-line-strong);
+  background: transparent;
+  color: var(--db-ink);
+}
+
+.db-btn--light {
+  border-color: #ffffff;
+  background: #ffffff;
+  color: #0f2a3d;
+}
+
+/* Cards */
+.db-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  min-width: 0;
+  padding: 1.4rem 1.5rem;
+  border: 1px solid var(--db-line);
+  border-radius: 18px;
+  background: var(--db-surface);
+}
+
+.db-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.db-card h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.db-card h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.db-sub,
+.db-empty {
+  margin: 0.15rem 0 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--db-ink-soft);
+}
+
+.db-card__foot {
+  margin-top: auto;
+}
+
+.db-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  gap: 1.5rem;
+}
+
+.db-cols--3 {
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+}
+
+/* Key figures */
+.db-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 1rem;
+}
+
+.db-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.1rem 1.25rem;
+  border: 1px solid var(--db-line);
+  border-radius: 16px;
+  background: var(--db-surface);
+  font-size: 0.85rem;
+  color: var(--db-ink-soft);
+}
+
+.db-tile__label {
+  font-weight: 600;
+}
+
+.db-tile__value {
+  font-size: 2.1rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--db-ink);
+}
+
+.db-tile.is-danger {
+  border-color: var(--db-danger-line);
+}
+
+.db-tile.is-danger .db-tile__value,
+.db-tile.is-danger .db-tile__note {
+  color: var(--db-danger);
+}
+
+.db-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 0.75rem;
+}
+
+.db-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--db-ink-soft);
+}
+
+.db-stat strong {
+  font-size: 1.5rem;
+  line-height: 1.1;
+  color: var(--db-ink);
+}
+
+.db-stat--box {
+  align-self: start;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  background: var(--db-surface-2);
+}
+
+.db-key {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.db-key::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--tone);
+}
+
+.tone-teal { --tone: var(--db-teal); }
+.tone-teal-mid { --tone: var(--db-teal-mid); }
+.tone-amber { --tone: var(--db-amber); }
+.tone-navy { --tone: var(--db-navy); }
+.tone-red { --tone: var(--db-red); }
+
+/* Bars */
+.db-stack {
+  display: flex;
+  gap: 2px;
+  height: 16px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--db-track);
+}
+
+.db-stack > span {
+  flex: var(--n) 1 0;
+  min-width: 4px;
+  background: var(--tone);
+}
+
+.db-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  font-size: 0.9rem;
+}
+
+.db-bars__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.4rem;
+}
+
+.db-track {
+  height: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--db-track);
+}
+
+.db-track > span {
+  display: block;
+  width: var(--w);
+  height: 100%;
+  border-radius: 999px;
+  background: var(--tone);
+}
+
+/* Period buttons and department filter */
+.db-seg {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--db-track);
+}
+
+.db-seg button {
+  min-height: 40px;
+  padding: 0 0.85rem;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--db-ink-soft);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.db-seg button[aria-pressed="true"] {
+  background: var(--db-seg);
+  color: var(--db-ink);
+  font-weight: 600;
+}
+
+.db-root[aria-busy="true"] .db-seg,
+.db-root[aria-busy="true"] .db-field {
+  opacity: 0.6;
+}
+
+.db-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--db-ink-soft);
+}
+
+.db-field select {
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--db-line-strong);
+  border-radius: 12px;
+  background: var(--db-surface);
+  color: var(--db-ink);
+  font: inherit;
+  font-weight: 400;
+}
+
+/* Tables and lists */
+.db-scroll {
+  overflow-x: auto;
+}
+
+.db-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.db-table th,
+.db-table td {
+  padding: 0.8rem 0.75rem;
+  border-bottom: 1px solid var(--db-line-soft);
+  text-align: left;
+  vertical-align: top;
+}
+
+.db-table thead th {
+  border-bottom-color: var(--db-line);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--db-ink-soft);
+}
+
+.db-table .is-num {
+  text-align: right;
+}
+
+.db-table .is-nowrap {
+  white-space: nowrap;
+}
+
+.db-muted {
+  color: var(--db-ink-soft);
+}
+
+.db-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+.db-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--db-line-soft);
+}
+
+.db-list li:last-child {
+  border-bottom: 0;
+}
+
+.db-list li > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.db-list li > :last-child:not(:first-child) {
+  flex: none;
+}
+
+.db-list small {
+  display: block;
+  margin-top: 0.1rem;
+  font-size: 0.85rem;
+  color: var(--db-ink-soft);
+}
+
+.db-classes li {
+  justify-content: flex-start;
+}
+
+.db-classes li > :last-child:not(:first-child) {
+  flex: 1;
+  min-width: 0;
+}
+
+.db-classes time {
+  flex: none;
+  width: 6.5rem;
+  font-weight: 600;
+}
+
+.db-text-ok { color: var(--db-ok); font-weight: 600; }
+.db-text-warn { color: var(--db-warn); font-weight: 600; }
+.db-text-danger { color: var(--db-danger); font-weight: 600; }
+
+/* Banners */
+.db-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+  padding: 1.4rem 1.6rem;
+  border: 1px solid transparent;
+  border-radius: 18px;
+}
+
+.db-banner p {
+  margin: 0.35rem 0 0;
+}
+
+.db-banner__label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.db-banner h2 {
+  margin: 0.3rem 0 0;
+  font-size: 1.6rem;
+  line-height: 1.25;
+}
+
+.db-banner.is-hero {
+  background: var(--db-hero);
+  color: #ffffff;
+}
+
+.db-banner.is-hero .db-banner__label {
+  color: #8fd9cf;
+}
+
+.db-banner.is-hero p {
+  color: #c7d6e3;
+}
+
+.db-banner.is-ok {
+  border-color: var(--db-ok-line);
+  background: var(--db-ok-bg);
+}
+
+.db-banner.is-ok h2,
+.db-banner.is-ok .db-banner__label {
+  color: var(--db-ok);
+}
+
+.db-banner.is-danger {
+  border-color: var(--db-danger-line);
+  background: var(--db-danger-bg);
+}
+
+.db-banner.is-danger h2,
+.db-banner.is-danger .db-banner__label {
+  color: var(--db-danger);
+}
+
+.db-notes {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.db-notes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--db-line);
+  border-radius: 12px;
+  background: var(--db-surface-2);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.db-notes li > span {
+  flex: 1 1 260px;
+}
+
+.db-notes li.is-warn {
+  border-color: var(--db-warn-line);
+  background: var(--db-warn-bg);
+}
+
+.db-notes li.is-ok {
+  border-color: var(--db-ok-line);
+  background: var(--db-ok-bg);
+}
+
+@media (max-width: 720px) {
+  .db-page .app-shell {
+    padding: 1.25rem 1rem 2.5rem;
+  }
+
+  .topbar.db-header h1 {
+    font-size: 1.6rem;
+  }
+
+  .db-card,
+  .db-banner {
+    padding: 1.15rem;
+  }
+}

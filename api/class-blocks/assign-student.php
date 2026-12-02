@@ -8,13 +8,14 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/includes/bootstrap.php';
 require_once dirname(__DIR__, 2) . '/includes/ClassBlock.php';
+require_once dirname(__DIR__, 2) . '/includes/EnrollmentPermissions.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     jsonError('Method not allowed.', 405);
 }
 
-$user = requireRoles(['ProgramHead']);
-$departmentId = requireProgramHeadDepartment($user['uid']);
+$user = requireEnrollmentActor(ENROLLMENT_PERM_ASSIGN_BLOCK);
+$departmentId = requireEnrollmentDepartment($user['uid']);
 $body = requestBody();
 
 $classBlockId = trim((string) ($body['classBlockId'] ?? ''));
@@ -62,10 +63,11 @@ logAudit(
     'ASSIGN',
     'class_block',
     sprintf(
-        'Added %s to class block "%s" (%d schedule enrollment(s)).',
+        'Added %s to class block "%s" (%d schedule enrollment(s), %d distributed to student view).',
         $result['member']['studentName'],
         $block['name'],
-        $result['enrollmentCount']
+        $result['enrollmentCount'],
+        $result['distributedCount'] ?? $result['enrollmentCount']
     ),
     $result['member']['uid']
 );

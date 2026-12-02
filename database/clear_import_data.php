@@ -9,11 +9,9 @@ declare(strict_types=1);
  *   - schedule  (all meetings, TBF + assigned)
  *   - classBlockMember
  *   - classBlock
- *   - rooms auto-created by the importer (not seeded)
  *   - faculty stub users auto-created by the importer (email ends in @scheduleguard.test)
  *
- * Seed rooms (room-lab101, room-205, room-lab201, room-301, room-206, room-207)
- * and real user accounts are kept.
+ * Preserved: rooms, subjects, curriculum, seeded faculty/users.
  *
  * Run:  php database/clear_import_data.php
  */
@@ -61,13 +59,7 @@ try {
     $pdo->exec('DELETE FROM classBlockMember');
     $pdo->exec('DELETE FROM classBlock');
 
-    // 5. All rooms (re-created on import)
-    $pdo->exec('DELETE FROM room');
-
-    // 6. Subjects (re-created / updated on import)
-    $pdo->exec('DELETE FROM subject');
-
-    // 7. Faculty stub users created by the importer
+    // 5. Faculty stub users created by the importer
     //    Must delete departmentUser, faculty profile, and user rows.
     $stubUids = $pdo->query(
         "SELECT uid FROM `user` WHERE email LIKE '%@scheduleguard.test' AND firstName = 'Teacher'"
@@ -104,4 +96,4 @@ echo "After:\n";
 foreach ($after as $label => $n) {
     echo "  {$label}: {$n}\n";
 }
-echo "\nDone. Re-import the XLSX — subjects will get lecture/lab hours from LEC/LAB meetings.\n";
+echo "\nDone. Rooms and subjects were kept. Re-import the XLSX when ready.\n";

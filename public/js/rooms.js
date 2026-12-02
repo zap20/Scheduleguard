@@ -81,45 +81,18 @@
         "<td>" +
         escapeHtml(row.capacity) +
         "</td>" +
+        "<td>" +
+        (row.allowOverlap
+          ? '<span class="status-badge status-present">On</span>'
+          : '<span class="status-badge">Off</span>') +
+        "</td>" +
         '<td class="row-actions">' +
-        '<button type="button" class="btn btn-secondary btn-qr" data-uid="' +
-        escapeHtml(row.uid) +
-        '" style="width:auto;min-width:70px">QR</button> ' +
         '<button type="button" class="btn btn-secondary btn-edit" data-uid="' +
         escapeHtml(row.uid) +
         '" style="width:auto;min-width:70px">Edit</button>' +
         "</td>";
       bodyEl.appendChild(tr);
     });
-  }
-
-  function roomQrPayload(uid) {
-    return "SGROOM:" + uid;
-  }
-
-  function openQrModal(row) {
-    const payload = roomQrPayload(row.uid);
-    document.getElementById("qr-modal-title").textContent =
-      "QR · " + row.building + " / " + row.name;
-    document.getElementById("qr-payload").textContent = payload;
-    const host = document.getElementById("qr-code");
-    host.innerHTML = "";
-    if (typeof QRCode === "undefined") {
-      host.textContent = "QR library failed to load. Payload: " + payload;
-    } else {
-      new QRCode(host, {
-        text: payload,
-        width: 220,
-        height: 220,
-        correctLevel: QRCode.CorrectLevel.M,
-      });
-    }
-    document.getElementById("qr-modal").hidden = false;
-  }
-
-  function closeQrModal() {
-    document.getElementById("qr-modal").hidden = true;
-    document.getElementById("qr-code").innerHTML = "";
   }
 
   async function loadRooms() {
@@ -131,6 +104,24 @@
     renderRooms(res.data.rooms || []);
   }
 
+  function venueSuggestsOverlap(building, name) {
+    const b = String(building || "").trim();
+    const n = String(name || "").trim();
+    if (b.toLowerCase() === "campus") return true;
+    return [b, n].some(function (part) {
+      return /^(GYM|FIELD|SEAIT)\d*$/i.test(part.replace(/\s+/g, ""));
+    });
+  }
+
+  function syncOverlapSuggestion() {
+    const overlap = document.getElementById("room-allowOverlap");
+    if (!overlap || overlap.dataset.userSet === "1") return;
+    overlap.checked = venueSuggestsOverlap(
+      document.getElementById("room-building").value,
+      document.getElementById("room-name").value
+    );
+  }
+
   function openModal(row) {
     document.getElementById("room-modal-title").textContent = row ? "Edit room" : "Add room";
     document.getElementById("room-uid").value = row ? row.uid : "";
@@ -138,6 +129,11 @@
     document.getElementById("room-building").value = row ? row.building : "";
     document.getElementById("room-name").value = row ? row.name : "";
     document.getElementById("room-capacity").value = row ? row.capacity : 40;
+    const overlap = document.getElementById("room-allowOverlap");
+    overlap.checked = row
+      ? !!row.allowOverlap
+      : venueSuggestsOverlap(row && row.building, row && row.name);
+    overlap.dataset.userSet = row ? "1" : "";
     modal.hidden = false;
   }
 
@@ -146,6 +142,12 @@
     form.reset();
     document.getElementById("room-uid").value = "";
   }
+
+  document.getElementById("room-allowOverlap").addEventListener("change", function () {
+    this.dataset.userSet = "1";
+  });
+  document.getElementById("room-building").addEventListener("input", syncOverlapSuggestion);
+  document.getElementById("room-name").addEventListener("input", syncOverlapSuggestion);
 
   document.getElementById("create-btn").addEventListener("click", function () {
     openModal(null);
@@ -163,51 +165,12 @@
   });
 
   bodyEl.addEventListener("click", function (e) {
-    const qrBtn = e.target.closest(".btn-qr");
-    if (qrBtn) {
-      const row = rooms.find(function (r) {
-        return r.uid === qrBtn.getAttribute("data-uid");
-      });
-      if (row) openQrModal(row);
-      return;
-    }
     const btn = e.target.closest(".btn-edit");
     if (!btn) return;
     const row = rooms.find(function (r) {
       return r.uid === btn.getAttribute("data-uid");
     });
     if (row) openModal(row);
-  });
-
-  document.getElementById("qr-close").addEventListener("click", closeQrModal);
-  document.getElementById("qr-modal").addEventListener("click", function (e) {
-    if (e.target === document.getElementById("qr-modal")) closeQrModal();
-  });
-  document.getElementById("qr-print").addEventListener("click", function () {
-    const title = document.getElementById("qr-modal-title").textContent;
-    const payload = document.getElementById("qr-payload").textContent;
-    const qrHtml = document.getElementById("qr-code").innerHTML;
-    const w = window.open("", "_blank", "noopener,noreferrer,width=480,height=640");
-    if (!w) {
-      showError("Pop-up blocked. Allow pop-ups to print the QR.");
-      return;
-    }
-    w.document.write(
-      "<!DOCTYPE html><html><head><title>" +
-        escapeHtml(title) +
-        "</title><style>body{font-family:system-ui,sans-serif;text-align:center;padding:24px}" +
-        "code{word-break:break-all}</style></head><body>" +
-        "<h1>" +
-        escapeHtml(title) +
-        "</h1><div>" +
-        qrHtml +
-        "</div><p><code>" +
-        escapeHtml(payload) +
-        "</code></p>" +
-        "<script>window.onload=function(){window.print();}<\\/script>" +
-        "</body></html>"
-    );
-    w.document.close();
   });
 
   form.addEventListener("submit", async function (e) {
@@ -218,6 +181,7 @@
       building: document.getElementById("room-building").value.trim(),
       name: document.getElementById("room-name").value.trim(),
       capacity: Number(document.getElementById("room-capacity").value),
+      allowOverlap: document.getElementById("room-allowOverlap").checked,
     };
     try {
       hideMessages();

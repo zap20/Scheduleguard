@@ -25,6 +25,7 @@ DROP TABLE IF EXISTS schedule;
 DROP TABLE IF EXISTS classBlockMember;
 DROP TABLE IF EXISTS classBlock;
 DROP TABLE IF EXISTS subject;
+DROP TABLE IF EXISTS curriculum;
 DROP TABLE IF EXISTS student;
 DROP TABLE IF EXISTS faculty;
 DROP TABLE IF EXISTS departmentUser;
@@ -48,6 +49,7 @@ CREATE TABLE room (
   building VARCHAR(100) NOT NULL,
   capacity INT UNSIGNED NOT NULL,
   roomType ENUM('LAB', 'LECTURE') NOT NULL DEFAULT 'LECTURE',
+  allowOverlap TINYINT(1) NOT NULL DEFAULT 0,
   createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (uid),
   UNIQUE KEY uq_room_building_name (building, name),
@@ -160,6 +162,23 @@ LEFT JOIN departmentUser du ON du.userId = u.uid
 LEFT JOIN faculty f ON f.userId = u.uid
 LEFT JOIN student s ON s.userId = u.uid;
 
+CREATE TABLE curriculum (
+  uid VARCHAR(36) NOT NULL,
+  departmentId VARCHAR(36) NOT NULL,
+  majorName VARCHAR(100) NOT NULL,
+  curriculumYear SMALLINT UNSIGNED NOT NULL,
+  isActive TINYINT(1) NOT NULL DEFAULT 0,
+  createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (uid),
+  UNIQUE KEY uq_curriculum_dept_major_year (departmentId, majorName, curriculumYear),
+  KEY idx_curriculum_department (departmentId),
+  KEY idx_curriculum_active (departmentId, majorName, isActive),
+  CONSTRAINT fk_curriculum_department
+    FOREIGN KEY (departmentId) REFERENCES department (uid)
+    ON UPDATE CASCADE
+    ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE subject (
   uid VARCHAR(36) NOT NULL,
   departmentId VARCHAR(36) NOT NULL,
@@ -169,17 +188,21 @@ CREATE TABLE subject (
   yearLevel ENUM('1st Year', '2nd Year', '3rd Year', '4th Year') NOT NULL,
   semester ENUM('1st Semester', '2nd Semester', 'Summer') NOT NULL,
   curriculumYear SMALLINT UNSIGNED NOT NULL,
+  curriculumId VARCHAR(36) NULL,
   subjectType ENUM('MAJOR', 'MINOR') NOT NULL DEFAULT 'MAJOR',
   units DECIMAL(4,1) NOT NULL DEFAULT 3.0,
   lectureHours DECIMAL(4,2) NOT NULL DEFAULT 0,
   labHours DECIMAL(4,2) NOT NULL DEFAULT 0,
   labSessionCount TINYINT UNSIGNED NOT NULL DEFAULT 1,
   preferredRoomType ENUM('LAB', 'LECTURE') NOT NULL DEFAULT 'LECTURE',
+  gymOnly TINYINT(1) NOT NULL DEFAULT 0,
+  requiresRoom TINYINT(1) NOT NULL DEFAULT 1,
   status VARCHAR(30) NOT NULL DEFAULT 'Active',
   createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (uid),
-  UNIQUE KEY uq_subject_dept_code_year (departmentId, code, curriculumYear),
+  UNIQUE KEY uq_subject_curriculum_code (curriculumId, code),
   KEY idx_subject_department (departmentId),
+  KEY idx_subject_curriculum (curriculumId),
   KEY idx_subject_serving_department (servingDepartmentId),
   KEY idx_subject_type (subjectType),
   KEY idx_subject_year_sem (yearLevel, semester),
@@ -187,6 +210,10 @@ CREATE TABLE subject (
   KEY idx_subject_status (status),
   CONSTRAINT fk_subject_department
     FOREIGN KEY (departmentId) REFERENCES department (uid)
+    ON UPDATE CASCADE
+    ON DELETE RESTRICT,
+  CONSTRAINT fk_subject_curriculum
+    FOREIGN KEY (curriculumId) REFERENCES curriculum (uid)
     ON UPDATE CASCADE
     ON DELETE RESTRICT,
   CONSTRAINT fk_subject_serving_department
@@ -198,7 +225,7 @@ CREATE TABLE subject (
 CREATE TABLE schedule (
   uid VARCHAR(36) NOT NULL,
   facultyId VARCHAR(36) NULL,
-  roomId VARCHAR(36) NOT NULL,
+  roomId VARCHAR(36) NULL,
   departmentId VARCHAR(36) NOT NULL,
   createdBy VARCHAR(36) NOT NULL,
   subjectId VARCHAR(36) NOT NULL,
@@ -382,6 +409,13 @@ CREATE TABLE enrollment (
     FOREIGN KEY (assignedBy) REFERENCES `user` (uid)
     ON UPDATE CASCADE
     ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE systemSetting (
+  settingKey VARCHAR(64) NOT NULL,
+  settingValue TEXT NOT NULL,
+  updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (settingKey)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE auditLog (

@@ -42,9 +42,10 @@ function mapEnrollmentRow(array $row): array
         'day' => (string) $row['day'],
         'startTime' => substr((string) $row['startTime'], 0, 5),
         'endTime' => substr((string) $row['endTime'], 0, 5),
-        'roomLabel' => formatRoomDisplayLabel(
+        'roomLabel' => formatScheduleRoomOrNone(
             isset($row['roomBuilding']) ? (string) $row['roomBuilding'] : null,
-            isset($row['roomName']) ? (string) $row['roomName'] : null
+            isset($row['roomName']) ? (string) $row['roomName'] : null,
+            isset($row['roomId']) ? (string) $row['roomId'] : null
         ),
         'facultyId' => $facultyId,
         'facultyName' => $facultyName,
@@ -81,6 +82,7 @@ function enrollmentSelectSql(): string
                 s.facultyId,
                 s.academicYear,
                 s.semester,
+                s.roomId,
                 r.name AS roomName,
                 r.building AS roomBuilding,
                 d.name AS departmentName,
@@ -97,7 +99,7 @@ function enrollmentSelectSql(): string
             FROM enrollment e
             INNER JOIN schedule s ON s.uid = e.scheduleId
             INNER JOIN subject sub ON sub.uid = s.subjectId
-            INNER JOIN room r ON r.uid = s.roomId
+            LEFT JOIN room r ON r.uid = s.roomId
             INNER JOIN department d ON d.uid = s.departmentId
             INNER JOIN userProfile st ON st.uid = e.studentId
             LEFT JOIN `user` f ON f.uid = s.facultyId
@@ -196,6 +198,7 @@ function fetchConfirmedSchedulesForDepartment(string $departmentId): array
                 s.status,
                 s.departmentId,
                 s.blockName,
+                s.roomId,
                 r.name AS roomName,
                 r.building AS roomBuilding,
                 f.firstName AS facultyFirstName,
@@ -203,7 +206,7 @@ function fetchConfirmedSchedulesForDepartment(string $departmentId): array
                 d.name AS departmentName
             FROM schedule s
             INNER JOIN subject sub ON sub.uid = s.subjectId
-            INNER JOIN room r ON r.uid = s.roomId
+            LEFT JOIN room r ON r.uid = s.roomId
             LEFT JOIN `user` f ON f.uid = s.facultyId
             INNER JOIN department d ON d.uid = s.departmentId
             WHERE s.departmentId = :departmentId
@@ -241,9 +244,10 @@ function fetchConfirmedSchedulesForDepartment(string $departmentId): array
             'status' => (string) $row['status'],
             'departmentId' => (string) $row['departmentId'],
             'departmentName' => (string) $row['departmentName'],
-            'roomLabel' => formatRoomDisplayLabel(
+            'roomLabel' => formatScheduleRoomOrNone(
             isset($row['roomBuilding']) ? (string) $row['roomBuilding'] : null,
-            isset($row['roomName']) ? (string) $row['roomName'] : null
+            isset($row['roomName']) ? (string) $row['roomName'] : null,
+            isset($row['roomId']) ? (string) $row['roomId'] : null
         ),
             'facultyId' => $facultyId,
             'facultyName' => $facultyName,

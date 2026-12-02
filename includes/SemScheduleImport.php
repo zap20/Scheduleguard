@@ -511,7 +511,7 @@ function extractSemRoomFromMeta(string $meta): string
             return normalizeSemRoomLabel($part);
         }
     }
-    if (preg_match('/\b((?:CL|MST|JST)\s+\S.*|GYM\d*|FIELD\d*|SEAIT\d*|NETLAB(?:\s+\S.*)?)$/i', trim($meta), $m) === 1) {
+    if (preg_match('/\b((?:CL|MST|JST)\s+\S.*|GYM\d*|FIELD\d*|SEAIT\d*|NETLAB(?:\s+\S.*)?|SH\s*LAB(?:\s+\S.*)?)$/i', trim($meta), $m) === 1) {
         return normalizeSemRoomLabel($m[1]);
     }
     return '';
@@ -526,7 +526,10 @@ function isSemRoomLabel(string $value): bool
     if (preg_match('/^(CL|MST|JST|GYM|LAB|ROOM|NETLAB|FIELD|SEAIT)\d*\b/', $v) === 1) {
         return true;
     }
-    if (preg_match('/\b(LAB|ROOM|GYM|NETLAB|FIELD|SEAIT)\b/', $v) === 1) {
+    if (preg_match('/^SH\s*LAB\b/', $v) === 1) {
+        return true;
+    }
+    if (preg_match('/\b(LAB|ROOM|GYM|NETLAB|FIELD|SEAIT|SH\s*LAB)\b/', $v) === 1) {
         return true;
     }
     return false;
@@ -765,6 +768,9 @@ function normalizeSemRoomLabel(string $label): string
     if (preg_match('/^CL\s*(\d+)$/', $label, $m) === 1) {
         return 'CL ' . str_pad($m[1], 2, '0', STR_PAD_LEFT);
     }
+    if (preg_match('/^SH\s*LAB(?:\s*(\d+))?$/', $label, $m) === 1) {
+        return isset($m[1]) && $m[1] !== '' ? ('SH LAB ' . $m[1]) : 'SH LAB';
+    }
     if (preg_match('/^(GYM|FIELD|SEAIT)\s*(\d*)$/', $label, $m) === 1) {
         return $m[1] . $m[2];
     }
@@ -818,6 +824,9 @@ function parseSemCourseYearLevel(string $course): ?string
 function parseSemBlockNumber(string $raw): int
 {
     $raw = strtoupper(trim($raw));
+    if ($raw === '') {
+        return 1;
+    }
     if (preg_match('/^(\d+)$/', $raw, $m) === 1) {
         return max(1, (int) $m[1]);
     }
@@ -827,6 +836,7 @@ function parseSemBlockNumber(string $raw): int
     if (preg_match('/(\d+)/', $raw, $m) === 1) {
         return max(1, (int) $m[1]);
     }
+
     return 1;
 }
 
@@ -1056,17 +1066,10 @@ function semSubjectBaseLabel(string $subjectName): string
     return normalizeSubjectCode($subjectName);
 }
 
-/** Lab room: CL *, NETLAB. MST/JST/GYM stay lecture even if the name contains LAB. */
+/** Lab room: CL *, NETLAB, SH Lab. MST/JST/GYM stay lecture even if the name contains LAB. */
 function isSemLabRoomForKind(string $roomLabel): bool
 {
-    $v = strtoupper(trim(normalizeSemRoomLabel($roomLabel)));
-    if ($v === '') {
-        return false;
-    }
-    if (preg_match('/^(CL|NETLAB)\b/', $v) === 1) {
-        return true;
-    }
-    return str_contains($v, 'NETLAB');
+    return isComputerLabRoomLabel($roomLabel);
 }
 
 /** Classify a meeting as LEC or LAB — room first, then LEC/LAB in the row label. */
@@ -1362,6 +1365,10 @@ function findOrCreateRoomByLabel(string $label): string
         if ($name === '') {
             $name = $label;
         }
+    } elseif (preg_match('/^SH\s*LAB(.*)$/', $label, $m) === 1) {
+        $building = 'SH';
+        $suffix = trim((string) $m[1]);
+        $name = $suffix !== '' ? ('LAB ' . $suffix) : 'LAB';
     } elseif (preg_match('/^(GYM|FIELD|SEAIT)(\d*)$/', $label, $m) === 1) {
         $building = 'Campus';
         $name = $m[1] . $m[2];
@@ -1450,7 +1457,7 @@ function importRoomFamilyFromLabel(string $label): string
     $v = strtoupper(trim(preg_replace('/\s+/', ' ', $label) ?? $label));
     $v = str_replace('/', ' ', $v);
     $v = preg_replace('/\s+/', ' ', $v) ?? $v;
-    if (preg_match('/^(CL|NETLAB)\b/', $v) === 1 || str_contains($v, 'NETLAB')) {
+    if (isComputerLabRoomLabel($label) || str_contains($v, 'NETLAB')) {
         return 'CL';
     }
     if (preg_match('/^(MST|JST|GYM)\b/', $v) === 1) {
@@ -1606,6 +1613,9 @@ function importRoomSlotIsFree(
     string $semester,
     array $claimed
 ): bool {
+    if (roomIdAllowsScheduleOverlap($roomId)) {
+        return true;
+    }
     foreach ($claimed as $slot) {
         if (($slot['roomId'] ?? '') !== $roomId) {
             continue;
@@ -1730,6 +1740,18 @@ function findOpenRoomForImportSlot(
         }
     }
 
+    // Last resort: any free room so the Excel meeting is not dropped.
+    foreach ($rooms as $room) {
+        $label = (string) $room['label'];
+        if (isPlaceholderRoomLabel($label)) {
+            continue;
+        }
+        $hit = $try((string) $room['uid'], $label);
+        if ($hit !== null) {
+            return $hit;
+        }
+    }
+
     return null;
 }
 
@@ -1833,6 +1855,92 @@ function describeImportRoomConflict(
  *   clonedVenueCount:int
  * }
  */
+function importMeetingSlotKey(string $yearLevel, string $blockName, string $day, string $startTime, string $endTime): string
+{
+    $start = normalizeScheduleTime($startTime) ?? trim($startTime);
+    $end = normalizeScheduleTime($endTime) ?? trim($endTime);
+
+    return strtoupper(trim($yearLevel))
+        . '|' . strtoupper(trim($blockName))
+        . '|' . strtolower(trim($day))
+        . '|' . $start
+        . '|' . $end;
+}
+
+/**
+ * Meetings already saved for this department/term — used so re-import fills gaps
+ * instead of duplicating or reporting a room conflict against the same block.
+ *
+ * @return array<string,true>
+ */
+function fetchExistingImportedMeetingKeys(
+    string $departmentId,
+    int $academicYear,
+    string $semester
+): array {
+    $stmt = db()->prepare(
+        'SELECT s.yearLevel, s.blockName, s.day, s.startTime, s.endTime
+         FROM schedule s
+         WHERE s.departmentId = :departmentId
+           AND s.academicYear = :academicYear
+           AND s.semester = :semester
+           AND LOWER(s.status) IN (\'draft\', \'confirmed\', \'conflict\')
+           AND s.blockName IS NOT NULL
+           AND s.blockName <> \'\''
+    );
+    $stmt->execute([
+        ':departmentId' => $departmentId,
+        ':academicYear' => $academicYear,
+        ':semester' => $semester,
+    ]);
+
+    $keys = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $key = importMeetingSlotKey(
+            (string) ($row['yearLevel'] ?? ''),
+            (string) ($row['blockName'] ?? ''),
+            (string) ($row['day'] ?? ''),
+            (string) ($row['startTime'] ?? ''),
+            (string) ($row['endTime'] ?? '')
+        );
+        $keys[$key] = true;
+    }
+
+    return $keys;
+}
+
+function classBlockAlreadyHasMeeting(string $classBlockId, string $day, string $startTime, string $endTime): bool
+{
+    $start = normalizeScheduleTime($startTime);
+    $end = normalizeScheduleTime($endTime);
+    if ($start === null || $end === null) {
+        return false;
+    }
+    if (substr_count($start, ':') === 1) {
+        $start .= ':00';
+    }
+    if (substr_count($end, ':') === 1) {
+        $end .= ':00';
+    }
+
+    $stmt = db()->prepare(
+        'SELECT uid FROM schedule
+         WHERE classBlockId = :classBlockId
+           AND LOWER(day) = LOWER(:day)
+           AND startTime = :startTime
+           AND endTime = :endTime
+         LIMIT 1'
+    );
+    $stmt->execute([
+        ':classBlockId' => $classBlockId,
+        ':day' => $day,
+        ':startTime' => $start,
+        ':endTime' => $end,
+    ]);
+
+    return (bool) $stmt->fetchColumn();
+}
+
 function planStudentBlockImport(array $groups, string $departmentId, bool $allowReassign = false): array
 {
     $accepted = [];
@@ -1840,8 +1948,15 @@ function planStudentBlockImport(array $groups, string $departmentId, bool $allow
     $conflicts = [];
     $claimed = [];
     $skippedIrreg = 0;
+    $alreadyImported = 0;
     $reassigned = 0;
     $clonedVenues = 0;
+    $term = currentTermWindow();
+    $existingKeys = fetchExistingImportedMeetingKeys(
+        $departmentId,
+        (int) $term['academicYear'],
+        (string) $term['semester']
+    );
 
     foreach ($groups as $group) {
         $meetings = $group['meetings'] ?? [];
@@ -1864,6 +1979,11 @@ function planStudentBlockImport(array $groups, string $departmentId, bool $allow
             $startTime = (string) ($meeting['startTime'] ?? '');
             $endTime = (string) ($meeting['endTime'] ?? '');
             $roomLabel = trim((string) ($meeting['roomLabel'] ?? ''));
+            $slotKey = importMeetingSlotKey($yearLevel, $blockName, $day, $startTime, $endTime);
+            if (isset($existingKeys[$slotKey])) {
+                $alreadyImported++;
+                continue;
+            }
             $failBase = [
                 'row' => $seq,
                 'source' => $source,
@@ -2021,6 +2141,7 @@ function planStudentBlockImport(array $groups, string $departmentId, bool $allow
                 'reassigned' => $open['reassigned'],
                 'departmentId' => $departmentId,
             ];
+            $existingKeys[$slotKey] = true;
         }
     }
 
@@ -2029,6 +2150,7 @@ function planStudentBlockImport(array $groups, string $departmentId, bool $allow
         'failed' => $failed,
         'conflicts' => $conflicts,
         'skippedIrreg' => $skippedIrreg,
+        'alreadyImported' => $alreadyImported,
         'reassigned' => $reassigned,
         'clonedVenueCount' => $clonedVenues,
     ];

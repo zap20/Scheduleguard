@@ -5,6 +5,8 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/config/database.php';
 require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/Auth.php';
+require_once __DIR__ . '/EnrollmentPermissions.php';
+require_once __DIR__ . '/SystemSettings.php';
 
 const USER_STATUS_ACTIVE = 'Active';
 const USER_STATUS_INACTIVE = 'Inactive';
@@ -35,7 +37,23 @@ const FACULTY_MIN_LOAD_PART_TIME = 3.0;
 function facultyMinLoadForEmploymentType(?string $employmentType): float
 {
     $type = normalizeFacultyEmploymentType($employmentType, false);
-    return $type === 'PartTime' ? FACULTY_MIN_LOAD_PART_TIME : FACULTY_MIN_LOAD_REGULAR;
+    $settings = fetchSystemSettings();
+    if ($type === 'PartTime') {
+        return (float) ($settings['partTimeMinLoad'] ?? FACULTY_MIN_LOAD_PART_TIME);
+    }
+
+    return (float) ($settings['regularMinLoad'] ?? FACULTY_MIN_LOAD_REGULAR);
+}
+
+function facultyMaxLoadForEmploymentType(?string $employmentType): float
+{
+    $type = normalizeFacultyEmploymentType($employmentType, false);
+    $settings = fetchSystemSettings();
+    if ($type === 'PartTime') {
+        return (float) ($settings['partTimeMaxLoad'] ?? 9.0);
+    }
+
+    return (float) ($settings['regularMaxLoad'] ?? 9.0);
 }
 
 function actorManagesAllUsers(array $actor): bool
@@ -152,6 +170,7 @@ function normalizeRoleSpecificUserFields(string $role, array $input, ?array $exi
     $employmentType = null;
     $yearLevel = null;
     $studentType = null;
+    $admissionType = null;
 
     if ($role === 'Faculty') {
         $raw = array_key_exists('employmentType', $input)
@@ -176,12 +195,14 @@ function normalizeRoleSpecificUserFields(string $role, array $input, ?array $exi
             $rawType === null || $rawType === '' ? 'Regular' : (string) $rawType,
             true
         );
+        $admissionType = normalizeStudentAdmissionType($input['admissionType'] ?? 'New');
     }
 
     return [
         'employmentType' => $employmentType,
         'yearLevel' => $yearLevel,
         'studentType' => $studentType,
+        'admissionType' => $admissionType ?? null,
     ];
 }
 /**
@@ -220,6 +241,40 @@ function assertSchoolIdAvailable(string $schoolId, string $role, ?string $exclud
     }
 }
 
+function assertFullNameAvailable(string $firstName, string $lastName, ?string $excludeUserId = null): void
+{
+    $sql = 'SELECT uid, firstName, lastName, schoolId, role
+            FROM `user`
+            WHERE LOWER(TRIM(firstName)) = LOWER(:firstName)
+              AND LOWER(TRIM(lastName)) = LOWER(:lastName)';
+    $params = [
+        ':firstName' => $firstName,
+        ':lastName' => $lastName,
+    ];
+    if ($excludeUserId !== null && $excludeUserId !== '') {
+        $sql .= ' AND uid <> :excludeUid';
+        $params[':excludeUid'] = $excludeUserId;
+    }
+    $sql .= ' LIMIT 1';
+
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+    $row = $stmt->fetch();
+    if (!$row) {
+        return;
+    }
+
+    $existingName = trim((string) $row['firstName'] . ' ' . (string) $row['lastName']);
+    $schoolId = trim((string) ($row['schoolId'] ?? ''));
+    throw new InvalidArgumentException(
+        sprintf(
+            'A user named %s already exists%s. Use that account instead of creating another.',
+            $existingName !== '' ? $existingName : 'this name',
+            $schoolId !== '' ? ' (' . $schoolId . ')' : ''
+        )
+    );
+}
+
 /**
  * @param array<string,mixed> $row
  * @return array<string,mixed>
@@ -234,6 +289,8 @@ function mapManagedUser(array $row): array
     $yearLevel = ($yearLevel !== null && $yearLevel !== '') ? (string) $yearLevel : null;
     $studentType = $row['studentType'] ?? null;
     $studentType = ($studentType !== null && $studentType !== '') ? (string) $studentType : null;
+    $admissionType = $row['admissionType'] ?? null;
+    $admissionType = ($admissionType !== null && $admissionType !== '') ? (string) $admissionType : null;
 
     return [
         'uid' => (string) $row['uid'],
@@ -250,6 +307,7 @@ function mapManagedUser(array $row): array
         'employmentType' => $employmentType,
         'yearLevel' => $yearLevel,
         'studentType' => $studentType,
+        'admissionType' => $admissionType,
         'minLoad' => ((string) ($row['role'] ?? '') === 'Faculty')
             ? facultyMinLoadForEmploymentType($employmentType)
             : null,
@@ -431,25 +489,27 @@ function upsertStudentProfile(string $userId, array $fields): void
     if ($exists->fetchColumn()) {
         $stmt = db()->prepare(
             'UPDATE student
-             SET yearLevel = :yearLevel, studentType = :studentType
+             SET yearLevel = :yearLevel, studentType = :studentType, admissionType = :admissionType
              WHERE userId = :uid'
         );
         $stmt->execute([
             ':yearLevel' => $fields['yearLevel'],
             ':studentType' => $fields['studentType'],
+            ':admissionType' => $fields['admissionType'] ?? 'New',
             ':uid' => $userId,
         ]);
         return;
     }
 
     $stmt = db()->prepare(
-        'INSERT INTO student (userId, yearLevel, studentType, enrollmentEvalStatus, createdAt)
-         VALUES (:uid, :yearLevel, :studentType, \'Pending\', NOW())'
+        'INSERT INTO student (userId, yearLevel, studentType, admissionType, enrollmentEvalStatus, createdAt)
+         VALUES (:uid, :yearLevel, :studentType, :admissionType, \'Pending\', NOW())'
     );
     $stmt->execute([
         ':uid' => $userId,
         ':yearLevel' => $fields['yearLevel'],
         ':studentType' => $fields['studentType'],
+        ':admissionType' => $fields['admissionType'] ?? 'New',
     ]);
 }
 
@@ -466,6 +526,7 @@ function syncUserSideProfiles(string $userId, string $role, array $roleFields): 
         upsertStudentProfile($userId, [
             'yearLevel' => (string) $roleFields['yearLevel'],
             'studentType' => (string) $roleFields['studentType'],
+            'admissionType' => (string) ($roleFields['admissionType'] ?? 'New'),
         ]);
         return;
     }
@@ -506,6 +567,7 @@ function createManagedUser(array $input): array
     $departmentId = $departmentId === '' ? null : $departmentId;
     assertDepartmentIdOrNull($departmentId);
     assertSchoolIdAvailable($schoolId, $role);
+    assertFullNameAvailable($firstName, $lastName);
     $roleFields = normalizeRoleSpecificUserFields($role, $input, null);
 
     $exists = db()->prepare('SELECT uid FROM `user` WHERE email = :email LIMIT 1');
@@ -541,6 +603,70 @@ function createManagedUser(array $input): array
     }
 
     return $user;
+}
+
+/**
+ * Program Head / enrollment evaluator: create a student in their department.
+ *
+ * @param array<string,mixed> $input
+ * @return array<string,mixed>
+ */
+function createDepartmentStudent(array $input, string $departmentId): array
+{
+    if ($departmentId === '') {
+        throw new InvalidArgumentException('departmentId is required.');
+    }
+
+    $input['role'] = 'Student';
+    $input['departmentId'] = $departmentId;
+    $input['status'] = trim((string) ($input['status'] ?? USER_STATUS_ACTIVE));
+    if ($input['status'] === '') {
+        $input['status'] = USER_STATUS_ACTIVE;
+    }
+
+    return createManagedUser($input);
+}
+
+/**
+ * @return list<array<string,mixed>>
+ */
+function fetchDepartmentFacultyEvaluators(string $departmentId): array
+{
+    $stmt = db()->prepare(
+        "SELECT
+            u.uid,
+            u.firstName,
+            u.lastName,
+            u.email,
+            u.schoolId,
+            u.status,
+            f.employmentType,
+            f.evaluatorCanAddStudent,
+            f.evaluatorCanEvaluate,
+            f.evaluatorCanAssignBlock,
+            f.evaluatorCanAssignIrregular
+         FROM userProfile u
+         INNER JOIN faculty f ON f.userId = u.uid
+         WHERE u.role = 'Faculty'
+           AND u.departmentId = :departmentId
+         ORDER BY u.lastName ASC, u.firstName ASC"
+    );
+    $stmt->execute([':departmentId' => $departmentId]);
+
+    return array_map(static function (array $row): array {
+        return [
+            'uid' => (string) $row['uid'],
+            'fullName' => trim((string) $row['firstName'] . ' ' . (string) $row['lastName']),
+            'email' => (string) $row['email'],
+            'schoolId' => (string) ($row['schoolId'] ?? ''),
+            'status' => (string) $row['status'],
+            'employmentType' => (string) ($row['employmentType'] ?? 'Regular'),
+            'evaluatorCanAddStudent' => !empty($row['evaluatorCanAddStudent']),
+            'evaluatorCanEvaluate' => !empty($row['evaluatorCanEvaluate']),
+            'evaluatorCanAssignBlock' => !empty($row['evaluatorCanAssignBlock']),
+            'evaluatorCanAssignIrregular' => !empty($row['evaluatorCanAssignIrregular']),
+        ];
+    }, $stmt->fetchAll());
 }
 
 /**
@@ -592,6 +718,7 @@ function updateManagedUser(string $userId, array $input): array
     $departmentId = $departmentId === '' ? null : $departmentId;
     assertDepartmentIdOrNull($departmentId);
     assertSchoolIdAvailable($schoolId, $role, $userId);
+    assertFullNameAvailable($firstName, $lastName, $userId);
     $roleFields = normalizeRoleSpecificUserFields($role, $input, $existing);
 
     $exists = db()->prepare('SELECT uid FROM `user` WHERE email = :email AND uid <> :uid LIMIT 1');

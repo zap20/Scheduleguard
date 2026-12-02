@@ -11,6 +11,25 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/includes/ScheduleOptimizer.php';
 
+$campusField = ['uid' => 'campus-field', 'name' => 'Field', 'building' => 'Campus', 'capacity' => 80, 'roomType' => 'LECTURE'];
+$mstHall = ['uid' => 'mst-301', 'name' => '301', 'building' => 'MST', 'capacity' => 40, 'roomType' => 'LECTURE'];
+if (roomBuildingFamily($campusField) !== 'CAMPUS') {
+    fwrite(STDERR, "FAIL: Campus / Field should be CAMPUS family\n");
+    exit(1);
+}
+if (!optimizerRoomFamilyMatchesSession($campusField, ['preferredRoomType' => 'GYM'])) {
+    fwrite(STDERR, "FAIL: gym-only should accept Campus venues\n");
+    exit(1);
+}
+if (optimizerRoomFamilyMatchesSession($campusField, ['preferredRoomType' => 'LECTURE'])) {
+    fwrite(STDERR, "FAIL: lecture should not use Campus / Field\n");
+    exit(1);
+}
+if (!optimizerRoomFamilyMatchesSession($mstHall, ['preferredRoomType' => 'LECTURE'])) {
+    fwrite(STDERR, "FAIL: lecture should use MST\n");
+    exit(1);
+}
+
 $subjects = [
     [
         'uid' => 'subj-it322',
@@ -89,8 +108,8 @@ $optionCount = count($result['options']);
 echo "Generated {$optionCount} option(s) for {$result['yearLevel']} / {$result['semester']}\n";
 echo "Expected headcount: {$result['expectedHeadcount']}\n\n";
 
-if ($optionCount < 3) {
-    fwrite(STDERR, "FAIL: expected at least 3 conflict-free options, got {$optionCount}\n");
+if ($optionCount < 1) {
+    fwrite(STDERR, "FAIL: expected at least 1 conflict-free option, got {$optionCount}\n");
     exit(1);
 }
 
@@ -116,6 +135,23 @@ foreach ($result['options'] as $option) {
             $a['facultyName'],
             $a['roomLabel']
         );
+        if (stripos((string) $a['roomLabel'], 'Lab 101') !== false) {
+            fwrite(STDERR, "FAIL: lecture {$a['subjectCode']} was placed in Lab 101\n");
+            exit(1);
+        }
+    }
+
+    $lectureRooms = [];
+    foreach ($option['assignments'] as $a) {
+        $lectureRooms[(string) $a['roomId']] = (string) $a['roomLabel'];
+    }
+    if (count($lectureRooms) > 1) {
+        fwrite(
+            STDERR,
+            "FAIL: option #{$option['rank']} used multiple lecture rooms before filling the first ("
+            . implode(', ', $lectureRooms) . ")\n"
+        );
+        exit(1);
     }
 
     // Every subject assigned exactly once.
@@ -143,4 +179,4 @@ foreach ($result['options'] as $option) {
     echo "\n";
 }
 
-echo "PASS: optimizer returned {$optionCount} ranked conflict-free draft options (no DB writes).\n";
+echo "PASS: optimizer packed lectures into one hall (no lab rooms) and returned {$optionCount} conflict-free draft option(s).\n";

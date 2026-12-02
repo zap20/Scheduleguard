@@ -18,13 +18,7 @@ if ($roomType !== '' && !in_array(strtoupper($roomType), ROOM_TYPES, true)) {
     jsonError('roomType must be LAB or LECTURE.', 422);
 }
 
-$viewerDepartmentId = null;
-if (in_array($user['role'], ['Dean', 'ProgramHead'], true)) {
-    $viewerDepartmentId = userDepartmentId($user['uid']);
-}
-
-$rooms = fetchRoomsForDepartment(
-    $viewerDepartmentId,
+$rooms = fetchRooms(
     $roomType !== '' ? strtoupper($roomType) : null,
     $search
 );

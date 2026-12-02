@@ -52,6 +52,11 @@ try {
     jsonError($e->getMessage(), 422);
 }
 
+$dedupe = !isset($_GET['dedupe']) || filter_var($_GET['dedupe'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) !== false;
+if ($dedupe && !isset($_GET['curriculumYear'])) {
+    $subjects = dedupeSubjectsByCode($subjects);
+}
+
 jsonSuccess([
     'subjects' => $subjects,
     'filters' => [

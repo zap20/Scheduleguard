@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>System settings — ScheduleGuard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="css/app.css?v=redesign-1" />
+    <script src="js/theme-boot.js"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div>
+          <h1>ScheduleGuard</h1>
+          <div class="meta">System settings · <span id="user-label">…</span></div>
+        </div>
+        <div class="topbar-actions">
+          <button id="logout-btn" class="btn btn-secondary" type="button">Sign out</button>
+        </div>
+      </header>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>System settings</h2>
+            <p class="panel-sub">
+              Set campus-wide faculty load limits and the weekdays that schedule
+              generation may use. A full-week command only creates meetings on the
+              days you check here.
+            </p>
+          </div>
+        </div>
+
+        <div id="settings-alert" class="alert alert-error" role="alert"></div>
+        <div id="settings-success" class="alert alert-success" role="status"></div>
+
+        <form id="settings-form" class="stack-form">
+          <h3 class="room-grid-section__label">Faculty load</h3>
+          <p class="panel-sub" style="margin-top: 0">
+            Minimum and maximum teaching load (contact hours ÷ 3) by employment type.
+          </p>
+          <div class="filter-bar">
+            <label>
+              Regular minimum
+              <input id="regularMinLoad" name="regularMinLoad" type="number" min="0.5" max="24" step="0.01" required />
+            </label>
+            <label>
+              Regular maximum
+              <input id="regularMaxLoad" name="regularMaxLoad" type="number" min="0.5" max="24" step="0.01" required />
+            </label>
+            <label>
+              Part-time minimum
+              <input id="partTimeMinLoad" name="partTimeMinLoad" type="number" min="0.5" max="24" step="0.01" required />
+            </label>
+            <label>
+              Part-time maximum
+              <input id="partTimeMaxLoad" name="partTimeMaxLoad" type="number" min="0.5" max="24" step="0.01" required />
+            </label>
+          </div>
+
+          <h3 class="room-grid-section__label">Schedule days</h3>
+          <p class="panel-sub" style="margin-top: 0">
+            Uncheck a day to keep it out of generated schedules. Example: Mon–Sat
+            only means a full-week parse never places Sunday.
+          </p>
+          <div id="allowed-days" class="flag-toggle-row"></div>
+
+          <div class="modal-actions" style="justify-content: flex-start">
+            <button type="submit" class="btn" style="width: auto; min-width: 140px">Save settings</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/attendance-common.js"></script>
+    <script src="js/shell.js?v=redesign-1"></script>
+    <script src="js/settings.js?v=settings-1"></script>
+  </body>
+</html>

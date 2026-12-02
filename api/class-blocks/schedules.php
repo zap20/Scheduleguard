@@ -3,18 +3,20 @@
 declare(strict_types=1);
 
 /**
- * List schedules belonging to a class block (table view for Dean / Program Head).
+ * List schedules belonging to a class block (table view for enrollment actors).
  */
 
 require_once dirname(__DIR__, 2) . '/includes/bootstrap.php';
 require_once dirname(__DIR__, 2) . '/includes/ClassBlock.php';
 require_once dirname(__DIR__, 2) . '/includes/Schedule.php';
+require_once dirname(__DIR__, 2) . '/includes/Attendance.php';
+require_once dirname(__DIR__, 2) . '/includes/EnrollmentPermissions.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     jsonError('Method not allowed.', 405);
 }
 
-$user = requireRoles(['Dean', 'ProgramHead']);
+$user = requireEnrollmentActor(ENROLLMENT_PERM_ASSIGN_BLOCK);
 $classBlockId = isset($_GET['classBlockId']) ? trim((string) $_GET['classBlockId']) : '';
 if ($classBlockId === '') {
     jsonError('classBlockId is required.', 422);
@@ -25,14 +27,20 @@ if ($block === null) {
     jsonError('Class block not found.', 404);
 }
 
-if ($user['role'] === 'ProgramHead') {
-    $own = userDepartmentId($user['uid']);
-    if ($own === null || $own !== $block['departmentId']) {
-        jsonError('Class block is outside your department.', 403);
-    }
+assertEnrollmentBlockDepartment($user, (string) $block['departmentId']);
+
+$schedules = fetchSchedulesForClassBlock($classBlockId);
+$totalMinutes = 0;
+foreach ($schedules as $row) {
+    $totalMinutes += scheduleDurationMinutes(
+        (string) ($row['startTime'] ?? ''),
+        (string) ($row['endTime'] ?? '')
+    );
 }
 
 jsonSuccess([
     'block' => $block,
-    'schedules' => fetchSchedulesForClassBlock($classBlockId),
+    'schedules' => $schedules,
+    'totalMinutes' => $totalMinutes,
+    'totalHours' => round($totalMinutes / 60, 1),
 ]);

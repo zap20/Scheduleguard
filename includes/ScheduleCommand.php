@@ -7,6 +7,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/Subject.php';
+require_once __DIR__ . '/Curriculum.php';
 require_once __DIR__ . '/Term.php';
 require_once __DIR__ . '/Schedule.php';
 require_once __DIR__ . '/ScheduleOptimizer.php';
@@ -14,6 +15,14 @@ require_once __DIR__ . '/ClassBlock.php';
 
 const STUDENT_TYPE_REGULAR = 'regular';
 const STUDENT_TYPE_IRREGULAR = 'irregular';
+
+/** Max class-section blocks per command, per program track. */
+const SCHEDULE_COMMAND_MAX_BLOCKS_PER_TRACK = 24;
+
+function clampScheduleCommandBlockCount(int $count): int
+{
+    return max(1, min(SCHEDULE_COMMAND_MAX_BLOCKS_PER_TRACK, $count));
+}
 
 /**
  * Parse a plain-language schedule generation command.
@@ -48,15 +57,31 @@ function parseScheduleCommand(string $rawCommand, string $departmentId): array
     $raw = preg_replace('/\b(regular|irregular)(20\d{2})\b/i', '$1 $2', $raw) ?? $raw;
     $raw = preg_replace('/\b(20\d{2})(curriculum)\b/i', '$1 $2', $raw) ?? $raw;
 
+    if (isSubjectScheduleCommandText($raw)) {
+        return parseSubjectScheduleCommand($raw, $departmentId);
+    }
+
     $lower = strtolower($raw);
 
     $yearLevel = parseYearLevelFromCommand($lower);
     $studentType = parseStudentTypeFromCommand($lower);
     $curriculumYear = parseCurriculumYearFromCommand($lower);
+    $curriculumMajor = parseCurriculumMajorFromCommand($lower);
     $curriculumSemester = parseCurriculumSemesterFromCommand($lower);
     $blockCount = parseBlockCountFromCommand($lower);
     $days = parseDaysFromCommand($lower);
     $dayCount = $days !== null ? count($days) : parseDayCountFromCommand($lower);
+    $start = parseScheduleCommandStartTime($lower);
+    $excludeSaturday = parseSdaNoSaturdayFromCommand($lower);
+    if ($excludeSaturday) {
+        if (is_array($days) && $days !== []) {
+            $days = array_values(array_filter(
+                $days,
+                static fn (string $d): bool => strcasecmp($d, 'Saturday') !== 0
+            ));
+            $dayCount = count($days) > 0 ? count($days) : $dayCount;
+        }
+    }
     $semesterFromCommand = $curriculumSemester !== null;
     $scheduleSemester = $curriculumSemester !== null
         ? scheduleSemesterFromCurriculum($curriculumSemester)
@@ -75,6 +100,9 @@ function parseScheduleCommand(string $rawCommand, string $departmentId): array
     $parts[] = $yearLevel ?? '(year level?)';
     $parts[] = ucfirst($studentType);
     $parts[] = ($curriculumYear !== null ? (string) $curriculumYear : '(curriculum year?)') . ' curriculum';
+    if ($curriculumMajor !== null) {
+        $parts[] = $curriculumMajor;
+    }
     if ($curriculumSemester !== null) {
         $parts[] = $curriculumSemester;
     } else {
@@ -82,25 +110,361 @@ function parseScheduleCommand(string $rawCommand, string $departmentId): array
     }
     $parts[] = $blockCount . ($blockCount === 1 ? ' block' : ' blocks');
     $parts[] = formatScheduleCommandDaysLabel($days, $dayCount);
+    if ($start !== null) {
+        $parts[] = 'from ' . $start['label'];
+    }
+    if ($excludeSaturday) {
+        $parts[] = 'SDA (no Saturday)';
+    }
 
     $confirmSummary = 'Generating: ' . implode(', ', $parts) . ' — confirm?';
 
     return [
         'rawCommand' => $raw,
+        'commandKind' => 'block',
         'yearLevel' => $yearLevel,
         'studentType' => $studentType,
         'curriculumYear' => $curriculumYear,
+        'curriculumMajor' => $curriculumMajor,
         'semester' => $curriculumSemester,
         'scheduleSemester' => $scheduleSemester,
         'semesterFromCommand' => $semesterFromCommand,
         'blockCount' => $blockCount,
         'dayCount' => $dayCount,
         'days' => $days,
+        'excludeSaturday' => $excludeSaturday,
+        'startTimeMinutes' => $start['minutes'] ?? null,
+        'startTime' => $start['hhmm'] ?? null,
+        'startTimeLabel' => $start['label'] ?? null,
         'departmentId' => $departmentId,
         'missing' => $missing,
         'confirmSummary' => $confirmSummary,
         'ready' => $yearLevel !== null && $curriculumYear !== null && $scheduleSemester !== null,
     ];
+}
+
+/**
+ * Compact irregular-subject command: "1 IT225", "1st IT 225", "IT225 Mon Sat".
+ */
+function isSubjectScheduleCommandText(string $raw): bool
+{
+    $raw = trim($raw);
+    if ($raw === '') {
+        return false;
+    }
+    if (preg_match('/\b(blocks?|curriculum)\b/i', $raw) === 1) {
+        return false;
+    }
+
+    return parseSubjectScheduleCommandParts($raw) !== null;
+}
+
+/**
+ * @return array{yearLevel:?string,subjectCode:string,rest:string}|null
+ */
+function parseSubjectScheduleCommandParts(string $raw): ?array
+{
+    $raw = trim(preg_replace('/\s+/', ' ', $raw) ?? $raw);
+    $code = '[A-Za-z]{1,12}\\s*\\d{1,4}[A-Za-z]*';
+    $year = '(?:(\\d)|((?:1st|2nd|3rd|4th|first|second|third|fourth)(?:\\s*year)?))';
+    if (preg_match('/^' . $year . '\\s+(' . $code . ')(?:\\s+(.+))?$/i', $raw, $m) === 1) {
+        $yearToken = trim((string) (($m[1] ?? '') !== '' ? $m[1] : ($m[2] ?? '')));
+        $yearLevel = parseCompactYearLevelToken($yearToken);
+        $subjectCode = normalizeSubjectCode((string) ($m[3] ?? ''));
+        if ($yearLevel === null || $subjectCode === '') {
+            return null;
+        }
+
+        return [
+            'yearLevel' => $yearLevel,
+            'subjectCode' => $subjectCode,
+            'rest' => trim((string) ($m[4] ?? '')),
+        ];
+    }
+    if (preg_match('/^(' . $code . ')(?:\\s+(.+))?$/i', $raw, $m) === 1) {
+        $subjectCode = normalizeSubjectCode((string) $m[1]);
+        if ($subjectCode === '') {
+            return null;
+        }
+
+        return [
+            'yearLevel' => null,
+            'subjectCode' => $subjectCode,
+            'rest' => trim((string) ($m[2] ?? '')),
+        ];
+    }
+
+    return null;
+}
+
+function parseCompactYearLevelToken(string $token): ?string
+{
+    $token = strtolower(trim($token));
+    $token = preg_replace('/\s*year$/', '', $token) ?? $token;
+    $map = [
+        '1' => '1st Year',
+        '1st' => '1st Year',
+        'first' => '1st Year',
+        '2' => '2nd Year',
+        '2nd' => '2nd Year',
+        'second' => '2nd Year',
+        '3' => '3rd Year',
+        '3rd' => '3rd Year',
+        'third' => '3rd Year',
+        '4' => '4th Year',
+        '4th' => '4th Year',
+        'fourth' => '4th Year',
+    ];
+
+    return $map[$token] ?? null;
+}
+
+function parseSubjectScheduleCommand(string $rawCommand, string $departmentId): array
+{
+    $raw = trim($rawCommand);
+    $parts = parseSubjectScheduleCommandParts($raw);
+    if ($parts === null) {
+        throw new InvalidArgumentException('Could not parse subject command. Example: 1 IT225');
+    }
+
+    $rest = strtolower($parts['rest']);
+    $studentType = parseStudentTypeFromCommand($rest !== '' ? $rest : 'irregular');
+    if ($rest === '' || preg_match('/\b(regular|irregular)\b/', $rest) !== 1) {
+        $studentType = STUDENT_TYPE_IRREGULAR;
+    }
+    $days = $rest !== '' ? parseDaysFromCommand($rest) : null;
+    $dayCount = $days !== null ? count($days) : ($rest !== '' ? parseDayCountFromCommand($rest) : null);
+    $excludeSaturday = $rest !== '' && parseSdaNoSaturdayFromCommand($rest);
+    if ($excludeSaturday && is_array($days) && $days !== []) {
+        $days = array_values(array_filter(
+            $days,
+            static fn (string $d): bool => strcasecmp($d, 'Saturday') !== 0
+        ));
+        $dayCount = count($days) > 0 ? count($days) : $dayCount;
+    }
+    $curriculumYear = $rest !== '' ? parseCurriculumYearFromCommand($rest) : null;
+    $curriculumSemester = $rest !== '' ? parseCurriculumSemesterFromCommand($rest) : null;
+    $start = $rest !== '' ? parseScheduleCommandStartTime($rest) : null;
+    $semesterFromCommand = $curriculumSemester !== null;
+    $scheduleSemester = $curriculumSemester !== null
+        ? scheduleSemesterFromCurriculum($curriculumSemester)
+        : null;
+
+    $missing = [];
+    if ($parts['yearLevel'] === null) {
+        $missing[] = 'yearLevel';
+    }
+    if ($scheduleSemester === null) {
+        $missing[] = 'semester';
+    }
+    $missing[] = 'subject';
+
+    $confirmSummary = sprintf(
+        'Generating irregular offering: %s %s — confirm?',
+        $parts['yearLevel'] ?? '(year?)',
+        $parts['subjectCode']
+    );
+
+    return [
+        'rawCommand' => $raw,
+        'commandKind' => 'subject',
+        'yearLevel' => $parts['yearLevel'],
+        'studentType' => $studentType,
+        'curriculumYear' => $curriculumYear,
+        'semester' => $curriculumSemester,
+        'scheduleSemester' => $scheduleSemester,
+        'semesterFromCommand' => $semesterFromCommand,
+        'blockCount' => 1,
+        'dayCount' => $dayCount,
+        'days' => $days,
+        'excludeSaturday' => $excludeSaturday,
+        'startTimeMinutes' => $start['minutes'] ?? null,
+        'startTime' => $start['hhmm'] ?? null,
+        'startTimeLabel' => $start['label'] ?? null,
+        'departmentId' => $departmentId,
+        'subjectCode' => $parts['subjectCode'],
+        'subjectId' => null,
+        'subjectTitle' => '',
+        'lectureHours' => 0.0,
+        'labHours' => 0.0,
+        'sessionSummary' => '',
+        'offeringName' => $parts['subjectCode'],
+        'missing' => $missing,
+        'confirmSummary' => $confirmSummary,
+        'ready' => false,
+    ];
+}
+
+/**
+ * @param list<array<string,mixed>> $subjects
+ */
+function findSubjectForScheduleCommand(
+    string $departmentId,
+    string $code,
+    ?string $yearLevel,
+    ?string $semester,
+    ?int $curriculumYear
+): ?array {
+    $code = normalizeSubjectCode($code);
+    if ($code === '' || $departmentId === '') {
+        return null;
+    }
+
+    $collect = static function (?string $yl, ?string $sem, ?int $year) use ($departmentId, $code): array {
+        $rows = fetchSubjects(
+            $departmentId,
+            $yl,
+            $sem,
+            SUBJECT_STATUS_ACTIVE,
+            '',
+            $year,
+            null,
+            true
+        );
+        $hits = [];
+        foreach ($rows as $row) {
+            if (strcasecmp(normalizeSubjectCode((string) $row['code']), $code) === 0) {
+                $hits[] = $row;
+            }
+        }
+
+        return $hits;
+    };
+
+    $attempts = [
+        [$yearLevel, $semester, $curriculumYear],
+        [null, $semester, $curriculumYear],
+        [$yearLevel, $semester, null],
+        [null, $semester, null],
+        [$yearLevel, null, $curriculumYear],
+        [null, null, $curriculumYear],
+        [null, null, null],
+    ];
+    $seen = [];
+    foreach ($attempts as $attempt) {
+        $key = implode('|', [(string) $attempt[0], (string) $attempt[1], (string) $attempt[2]]);
+        if (isset($seen[$key])) {
+            continue;
+        }
+        $seen[$key] = true;
+        $hits = $collect($attempt[0], $attempt[1], $attempt[2]);
+        if ($hits !== []) {
+            return $hits[0];
+        }
+    }
+
+    return null;
+}
+
+/**
+ * @param array<string,mixed> $parsed
+ * @return array<string,mixed>
+ */
+function resolveSubjectScheduleCommand(array $parsed): array
+{
+    $parsed = applySystemAllowedDaysToParsed($parsed);
+    $code = normalizeSubjectCode((string) ($parsed['subjectCode'] ?? ''));
+    $parsed['subjectCode'] = $code;
+    $subject = findSubjectForScheduleCommand(
+        (string) ($parsed['departmentId'] ?? ''),
+        $code,
+        isset($parsed['yearLevel']) ? (string) $parsed['yearLevel'] : null,
+        isset($parsed['semester']) ? (string) $parsed['semester'] : null,
+        isset($parsed['curriculumYear']) ? (int) $parsed['curriculumYear'] : null
+    );
+
+    if ($subject === null) {
+        $parsed['subjectId'] = null;
+        $parsed['subjectTitle'] = '';
+        $parsed['lectureHours'] = 0.0;
+        $parsed['labHours'] = 0.0;
+        $parsed['sessionSummary'] = '';
+        $missing = is_array($parsed['missing'] ?? null) ? $parsed['missing'] : [];
+        if (!in_array('subject', $missing, true)) {
+            $missing[] = 'subject';
+        }
+        $parsed['missing'] = $missing;
+        $parsed['ready'] = false;
+        $parsed['confirmSummary'] = sprintf(
+            'No active subject "%s" found for this department/semester. Check the code and curriculum.',
+            $code !== '' ? $code : '(none)'
+        );
+
+        return $parsed;
+    }
+
+    if (empty($parsed['yearLevel']) && !empty($subject['yearLevel'])) {
+        $parsed['yearLevel'] = (string) $subject['yearLevel'];
+    }
+    if (empty($parsed['curriculumYear']) && !empty($subject['curriculumYear'])) {
+        $parsed['curriculumYear'] = (int) $subject['curriculumYear'];
+    }
+
+    $parsed['subjectId'] = (string) $subject['uid'];
+    $parsed['subjectCode'] = (string) $subject['code'];
+    $parsed['subjectTitle'] = (string) ($subject['title'] ?? '');
+    $parsed['lectureHours'] = (float) ($subject['lectureHours'] ?? 0);
+    $parsed['labHours'] = (float) ($subject['labHours'] ?? 0);
+    $parsed['sessionSummary'] = (string) ($subject['sessionSummary'] ?? subjectSessionSummary(
+        (float) $parsed['lectureHours'],
+        (float) $parsed['labHours']
+    ));
+    $parsed['studentType'] = STUDENT_TYPE_IRREGULAR;
+    $parsed['blockCount'] = 1;
+
+    if ($parsed['lectureHours'] <= 0 && $parsed['labHours'] <= 0) {
+        $parsed['missing'] = ['subjectHours'];
+        $parsed['ready'] = false;
+        $parsed['confirmSummary'] = sprintf(
+            'Subject %s has no lecture/lab hours. Set hours on Subjects, then parse again.',
+            (string) $parsed['subjectCode']
+        );
+
+        return $parsed;
+    }
+
+    $term = currentTermWindow();
+    $prefix = classBlockNamePrefixForSlot(
+        (string) $parsed['departmentId'],
+        (string) $parsed['yearLevel'],
+        (int) $term['academicYear'],
+        (string) ($parsed['scheduleSemester'] ?? $term['semester'])
+    );
+    $parsed['offeringName'] = trim($prefix . ' ' . $parsed['subjectCode']);
+
+    $missing = [];
+    if (empty($parsed['yearLevel'])) {
+        $missing[] = 'yearLevel';
+    }
+    $parsed['missing'] = $missing;
+    $parsed['ready'] = $missing === []
+        && !empty($parsed['scheduleSemester'])
+        && !empty($parsed['curriculumYear'])
+        && !empty($parsed['subjectId']);
+
+    $hoursLabel = $parsed['sessionSummary'] !== '' ? $parsed['sessionSummary'] : 'hours not set';
+    $parts = [
+        (string) $parsed['yearLevel'],
+        'Irregular',
+        $parsed['subjectCode'],
+        $hoursLabel,
+        (string) ($parsed['semester'] ?? ''),
+        formatScheduleCommandDaysLabel(
+            is_array($parsed['days'] ?? null) ? $parsed['days'] : null,
+            isset($parsed['dayCount']) && $parsed['dayCount'] !== null ? (int) $parsed['dayCount'] : null
+        ),
+    ];
+    if (!empty($parsed['startTimeLabel'])) {
+        $parts[] = 'from ' . $parsed['startTimeLabel'];
+    }
+    if (!empty($parsed['excludeSaturday'])) {
+        $parts[] = 'SDA (no Saturday)';
+    }
+    $parsed['confirmSummary'] = 'Generating subject offering: '
+        . implode(', ', array_values(array_filter($parts, static fn ($p): bool => trim((string) $p) !== '')))
+        . ' — confirm?';
+
+    return $parsed;
 }
 
 function parseYearLevelFromCommand(string $lower): ?string
@@ -146,6 +510,46 @@ function parseCurriculumYearFromCommand(string $lower): ?int
     return null;
 }
 
+function parseCurriculumMajorFromCommand(string $lower): ?string
+{
+    if (preg_match('/\bbsitba\b/', $lower) === 1
+        || preg_match('/\bbsit\s*[- ]\s*ba\b/', $lower) === 1
+        || preg_match('/\bbusiness\s+analytics\b/', $lower) === 1
+        || preg_match('/\bba\b/', $lower) === 1
+    ) {
+        return 'BSIT-BA';
+    }
+    if (preg_match('/\bbsit\b/', $lower) === 1) {
+        return 'BSIT';
+    }
+
+    return null;
+}
+
+/**
+ * 3rd/4th year keep BSIT and BSIT-BA on separate commands (different subject lists).
+ */
+function scheduleCommandYearRequiresSingleMajor(string $yearLevel): bool
+{
+    return $yearLevel === '3rd Year' || $yearLevel === '4th Year';
+}
+
+/**
+ * Named major wins. Unnamed 3rd/4th year defaults to BSIT (BA is not included).
+ */
+function resolveScheduleCommandMajor(string $yearLevel, ?string $namedMajor): ?string
+{
+    $named = trim((string) $namedMajor);
+    if ($named !== '') {
+        return $named;
+    }
+    if (scheduleCommandYearRequiresSingleMajor($yearLevel)) {
+        return 'BSIT';
+    }
+
+    return null;
+}
+
 function parseCurriculumSemesterFromCommand(string $lower): ?string
 {
     if (preg_match('/\b(?:1st|first)\s*(?:sem(?:ester)?)\b/', $lower) === 1) {
@@ -167,7 +571,7 @@ function parseCurriculumSemesterFromCommand(string $lower): ?string
 function parseBlockCountFromCommand(string $lower): int
 {
     if (preg_match('/\b(\d{1,2})\s*blocks?\b/', $lower, $m) === 1) {
-        return max(1, min(8, (int) $m[1]));
+        return clampScheduleCommandBlockCount((int) $m[1]);
     }
     $words = [
         'one' => 1,
@@ -176,13 +580,34 @@ function parseBlockCountFromCommand(string $lower): int
         'four' => 4,
         'five' => 5,
         'six' => 6,
+        'seven' => 7,
+        'eight' => 8,
+        'nine' => 9,
+        'ten' => 10,
+        'eleven' => 11,
+        'twelve' => 12,
+        'sixteen' => 16,
+        'twenty' => 20,
+        'twenty-four' => 24,
+        'twenty four' => 24,
     ];
     foreach ($words as $word => $n) {
-        if (preg_match('/\b' . $word . '\s+blocks?\b/', $lower) === 1) {
-            return $n;
+        if (preg_match('/\b' . preg_quote($word, '/') . '\s+blocks?\b/', $lower) === 1) {
+            return clampScheduleCommandBlockCount($n);
         }
     }
     return 1;
+}
+
+/**
+ * SDA / Seventh-day Adventist blocks meet Sunday–Friday (no Saturday).
+ */
+function parseSdaNoSaturdayFromCommand(string $lower): bool
+{
+    return preg_match(
+        '/\b(?:sda|adventist|seventh[-\s]?day|no\s+saturday|without\s+saturday)\b/',
+        $lower
+    ) === 1;
 }
 
 /**
@@ -209,6 +634,103 @@ function parseDayCountFromCommand(string $lower): ?int
             return $n;
         }
     }
+    return null;
+}
+
+/**
+ * Parse "7 am", "1pm", "13:00", "1:30 PM" into minutes from midnight.
+ */
+function parseScheduleCommandTimeToken(string $token): ?int
+{
+    $token = strtolower(trim(preg_replace('/\s+/', ' ', $token) ?? ''));
+    $token = preg_replace('/a\.?m\.?/', 'am', $token) ?? $token;
+    $token = preg_replace('/p\.?m\.?/', 'pm', $token) ?? $token;
+    if ($token === '') {
+        return null;
+    }
+
+    if (preg_match('/^(\d{1,2}):(\d{2})(?::\d{2})?$/', $token, $m) === 1) {
+        $hour = (int) $m[1];
+        $minute = (int) $m[2];
+        if ($hour > 23 || $minute > 59) {
+            return null;
+        }
+
+        return $hour * 60 + $minute;
+    }
+
+    if (preg_match('/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/', $token, $m) !== 1) {
+        return null;
+    }
+
+    $hour = (int) $m[1];
+    $minute = isset($m[2]) && $m[2] !== '' ? (int) $m[2] : 0;
+    $ampm = $m[3] ?? '';
+    if ($ampm === 'pm' && $hour < 12) {
+        $hour += 12;
+    } elseif ($ampm === 'am' && $hour === 12) {
+        $hour = 0;
+    }
+
+    if ($hour > 23 || $minute > 59) {
+        return null;
+    }
+
+    return $hour * 60 + $minute;
+}
+
+function clampScheduleCommandDayStartMinutes(int $minutes): int
+{
+    $min = defined('OPTIMIZER_DAY_START_MINUTES') ? OPTIMIZER_DAY_START_MINUTES : 7 * 60;
+    $max = (defined('OPTIMIZER_DAY_END_MINUTES') ? OPTIMIZER_DAY_END_MINUTES : 21 * 60) - 30;
+    $minutes = max($min, min($max, $minutes));
+
+    return intdiv($minutes, 30) * 30;
+}
+
+function formatScheduleCommandClock(int $minutes): string
+{
+    $h24 = intdiv($minutes, 60);
+    $min = $minutes % 60;
+    $suffix = $h24 >= 12 ? 'PM' : 'AM';
+    $h12 = $h24 % 12 === 0 ? 12 : $h24 % 12;
+
+    return $h12 . ':' . sprintf('%02d', $min) . ' ' . $suffix;
+}
+
+/**
+ * Earliest class start from the command (e.g. "starts 1pm", "from 13:00", "1pm up").
+ *
+ * @return array{minutes:int,hhmm:string,label:string}|null
+ */
+function parseScheduleCommandStartTime(string $lower): ?array
+{
+    $timePat = '(\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)|\d{1,2}:\d{2})';
+    $patterns = [
+        '/\b(?:starts?|starting)\s+(?:at\s+)?' . $timePat . '\b/i',
+        '/\bfrom\s+' . $timePat . '(?:\s+up)?\b/i',
+        '/\b' . $timePat . '\s+up\b/i',
+        '/\bat\s+' . $timePat . '\b/i',
+        '/\b(\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?))\b/i',
+    ];
+    foreach ($patterns as $pattern) {
+        if (preg_match($pattern, $lower, $m) !== 1) {
+            continue;
+        }
+        $minutes = parseScheduleCommandTimeToken(trim($m[1]));
+        if ($minutes === null) {
+            continue;
+        }
+        $minutes = clampScheduleCommandDayStartMinutes($minutes);
+        $hhmm = sprintf('%02d:%02d', intdiv($minutes, 60), $minutes % 60);
+
+        return [
+            'minutes' => $minutes,
+            'hhmm' => $hhmm,
+            'label' => formatScheduleCommandClock($minutes),
+        ];
+    }
+
     return null;
 }
 
@@ -373,6 +895,13 @@ function applyScheduleCommandSemesterDefault(array $parsed, ?string $semesterOve
         );
     }
 
+    $parsed['needsSemesterConfirm'] = $semesterWasMissing;
+    $parsed['needsCurriculumYearConfirm'] = $curriculumWasMissing;
+
+    if (($parsed['commandKind'] ?? '') === 'subject') {
+        return resolveSubjectScheduleCommand($parsed);
+    }
+
     $missing = [];
     if (empty($parsed['yearLevel'])) {
         $missing[] = 'yearLevel';
@@ -384,31 +913,330 @@ function applyScheduleCommandSemesterDefault(array $parsed, ?string $semesterOve
         && !empty($parsed['scheduleSemester'])
         && !empty($parsed['curriculumYear']);
 
-    $parts = [
-        $parsed['yearLevel'] ?? '(year level?)',
-        ucfirst((string) ($parsed['studentType'] ?? STUDENT_TYPE_REGULAR)),
-        ((string) $parsed['curriculumYear']) . ' curriculum',
-    ];
-    if (!empty($parsed['semester'])) {
-        $parts[] = (string) $parsed['semester'];
-    }
-    $blockCount = max(1, (int) ($parsed['blockCount'] ?? 1));
+    $blockCount = clampScheduleCommandBlockCount((int) ($parsed['blockCount'] ?? 1));
     $dayCount = $parsed['dayCount'] ?? null;
     $days = $parsed['days'] ?? null;
     if (is_array($days) && $days !== []) {
         $dayCount = count($days);
     }
-    $parts[] = $blockCount . ($blockCount === 1 ? ' block' : ' blocks');
-    $parts[] = formatScheduleCommandDaysLabel(
-        is_array($days) ? $days : null,
-        $dayCount !== null ? (int) $dayCount : null
-    );
     $parsed['blockCount'] = $blockCount;
     $parsed['dayCount'] = $dayCount;
     $parsed['days'] = is_array($days) && $days !== [] ? array_values($days) : null;
+    $parsed['excludeSaturday'] = !empty($parsed['excludeSaturday']);
+    if ($parsed['excludeSaturday'] && is_array($parsed['days']) && $parsed['days'] !== []) {
+        $parsed['days'] = array_values(array_filter(
+            $parsed['days'],
+            static fn (string $d): bool => strcasecmp($d, 'Saturday') !== 0
+        ));
+        $parsed['dayCount'] = count($parsed['days']);
+    }
+    $parsed = applySystemAllowedDaysToParsed($parsed);
+
+    if (isset($parsed['startTimeMinutes']) && $parsed['startTimeMinutes'] !== null && $parsed['startTimeMinutes'] !== '') {
+        $startMin = clampScheduleCommandDayStartMinutes((int) $parsed['startTimeMinutes']);
+        $parsed['startTimeMinutes'] = $startMin;
+        $parsed['startTime'] = sprintf('%02d:%02d', intdiv($startMin, 60), $startMin % 60);
+        $parsed['startTimeLabel'] = formatScheduleCommandClock($startMin);
+    } else {
+        $parsed['startTimeMinutes'] = $parsed['startTimeMinutes'] ?? null;
+        $parsed['startTime'] = $parsed['startTime'] ?? null;
+        $parsed['startTimeLabel'] = $parsed['startTimeLabel'] ?? null;
+    }
+
+    $parsed = attachScheduleCommandCurricula($parsed);
+    $groups = [];
+    if ($parsed['ready']) {
+        $groups = buildScheduleCommandCurriculumGroups($parsed, ['subjects' => []]);
+    }
+    $parsed['curriculumGroupMeta'] = array_map(
+        static function (array $group): array {
+            return [
+                'majorName' => (string) ($group['majorName'] ?? ''),
+                'prefix' => (string) ($group['prefix'] ?? ''),
+                'subjectCount' => count($group['subjects'] ?? []),
+                'curriculumIds' => array_values($group['curriculumIds'] ?? []),
+            ];
+        },
+        $groups
+    );
+    $parsed['splitByMajor'] = count($groups) > 1;
+    $parsed['blocksPerTrack'] = $blockCount;
+    $parsed['totalBlockCount'] = $blockCount * max(1, count($groups));
+
+    $parts = [
+        $parsed['yearLevel'] ?? '(year level?)',
+        ucfirst((string) ($parsed['studentType'] ?? STUDENT_TYPE_REGULAR)),
+        ((string) $parsed['curriculumYear']) . ' curriculum',
+    ];
+    $majors = array_values($parsed['curriculumMajors'] ?? []);
+    if ($majors === [] && !empty($parsed['curriculumMajor'])) {
+        $majors = [trim((string) $parsed['curriculumMajor'])];
+    }
+    if ($majors !== [] && count($groups) <= 1) {
+        $parts[] = implode(' + ', $majors);
+    }
+    if (!empty($parsed['semester'])) {
+        $parts[] = (string) $parsed['semester'];
+    }
+    $parts[] = scheduleCommandBlocksPhrase($blockCount, $groups);
+    $parts[] = formatScheduleCommandDaysLabel(
+        is_array($parsed['days']) ? $parsed['days'] : null,
+        $parsed['dayCount'] !== null ? (int) $parsed['dayCount'] : null
+    );
+    if (!empty($parsed['startTimeLabel'])) {
+        $parts[] = 'from ' . $parsed['startTimeLabel'];
+    }
+    if ($parsed['excludeSaturday']) {
+        $parts[] = 'SDA (no Saturday)';
+    }
     $parsed['confirmSummary'] = 'Generating: ' . implode(', ', $parts) . ' — confirm?';
 
     return $parsed;
+}
+
+function classBlockYearToken(string $yearLevel): string
+{
+    if (preg_match('/^(\d)/', $yearLevel, $m) === 1) {
+        return $m[1];
+    }
+
+    return $yearLevel;
+}
+
+/**
+ * Attach BSIT / BSIT-BA (or a named major) so generation uses those subject lists.
+ *
+ * @param array<string,mixed> $parsed
+ * @return array<string,mixed>
+ */
+function attachScheduleCommandCurricula(array $parsed): array
+{
+    $departmentId = (string) ($parsed['departmentId'] ?? '');
+    $year = isset($parsed['curriculumYear']) ? (int) $parsed['curriculumYear'] : 0;
+    $yearLevel = (string) ($parsed['yearLevel'] ?? '');
+    $namedMajor = trim((string) ($parsed['curriculumMajor'] ?? ''));
+    $major = resolveScheduleCommandMajor($yearLevel, $namedMajor !== '' ? $namedMajor : null);
+    if ($major !== null) {
+        $parsed['curriculumMajor'] = $major;
+        $parsed['curriculumMajorDefaulted'] = $namedMajor === '' && $major !== '';
+    }
+    $curricula = fetchCurriculaForScheduleCommand(
+        $departmentId,
+        $year > 0 ? $year : null,
+        $major !== null && $major !== '' ? $major : null
+    );
+    $parsed['curricula'] = $curricula;
+    $parsed['curriculumIds'] = array_values(array_map(
+        static fn (array $c): string => (string) ($c['uid'] ?? ''),
+        $curricula
+    ));
+    $parsed['curriculumMajors'] = array_values(array_filter(array_map(
+        static fn (array $c): string => trim((string) ($c['majorName'] ?? '')),
+        $curricula
+    )));
+
+    return $parsed;
+}
+
+/**
+ * Subject lists per program track. Shared 1st-year catalogs (same codes) are merged.
+ *
+ * @return list<array{majorName:string,prefix:string,curriculumIds:list<string>,subjects:list<array<string,mixed>>}>
+ */
+function buildScheduleCommandCurriculumGroups(array $parsed, array $baseInput): array
+{
+    $yearLevel = (string) ($parsed['yearLevel'] ?? '');
+    $semester = (string) ($parsed['semester'] ?? '');
+    $departmentId = (string) ($parsed['departmentId'] ?? '');
+    $curriculumYear = (int) ($parsed['curriculumYear'] ?? 0);
+    $curricula = array_values($parsed['curricula'] ?? []);
+
+    if ($curricula === []) {
+        return [[
+            'majorName' => trim((string) ($parsed['curriculumMajor'] ?? '')),
+            'prefix' => $yearLevel !== '' ? $yearLevel : 'Block',
+            'curriculumIds' => [],
+            'subjects' => array_values($baseInput['subjects'] ?? []),
+        ]];
+    }
+
+    $sets = [];
+    foreach ($curricula as $curriculum) {
+        $id = (string) ($curriculum['uid'] ?? '');
+        if ($id === '') {
+            continue;
+        }
+        $subjects = fetchSubjects(
+            $departmentId,
+            $yearLevel !== '' ? $yearLevel : null,
+            $semester !== '' ? $semester : null,
+            SUBJECT_STATUS_ACTIVE,
+            '',
+            $curriculumYear > 0 ? $curriculumYear : null,
+            null,
+            true,
+            null,
+            $id
+        );
+        $sets[] = [
+            'majorName' => (string) ($curriculum['majorName'] ?? ''),
+            'curriculumIds' => [$id],
+            'subjects' => $subjects,
+            'codes' => subjectCodeSet($subjects),
+        ];
+    }
+
+    $sets = array_values(array_filter(
+        $sets,
+        static fn (array $set): bool => ($set['subjects'] ?? []) !== []
+    ));
+    if ($sets === []) {
+        return [];
+    }
+
+    if (scheduleCommandYearRequiresSingleMajor($yearLevel) && count($sets) > 1) {
+        $wanted = resolveScheduleCommandMajor(
+            $yearLevel,
+            isset($parsed['curriculumMajor']) ? (string) $parsed['curriculumMajor'] : null
+        ) ?? 'BSIT';
+        $filtered = array_values(array_filter(
+            $sets,
+            static fn (array $set): bool => strcasecmp((string) ($set['majorName'] ?? ''), $wanted) === 0
+        ));
+        if ($filtered !== []) {
+            $sets = $filtered;
+        }
+    }
+
+    $shared = true;
+    $firstCodes = $sets[0]['codes'];
+    foreach ($sets as $set) {
+        if ($set['codes'] !== $firstCodes) {
+            $shared = false;
+            break;
+        }
+    }
+
+    if ($shared) {
+        $merged = [];
+        $ids = [];
+        $names = [];
+        foreach ($sets as $set) {
+            foreach ($set['subjects'] as $row) {
+                $merged[] = $row;
+            }
+            foreach ($set['curriculumIds'] as $id) {
+                $ids[] = $id;
+            }
+            if ($set['majorName'] !== '') {
+                $names[] = $set['majorName'];
+            }
+        }
+        $majorLabel = implode(' + ', array_values(array_unique($names)));
+        $prefix = count($names) === 1
+            ? classBlockPrefixForMajor($names[0], $yearLevel)
+            : $yearLevel;
+
+        return [[
+            'majorName' => $majorLabel,
+            'prefix' => $prefix,
+            'curriculumIds' => $ids,
+            'subjects' => dedupeSubjectsForScheduling($merged),
+        ]];
+    }
+
+    $groups = [];
+    foreach ($sets as $set) {
+        $groups[] = [
+            'majorName' => $set['majorName'],
+            'prefix' => classBlockPrefixForMajor($set['majorName'], $yearLevel),
+            'curriculumIds' => $set['curriculumIds'],
+            'subjects' => dedupeSubjectsForScheduling($set['subjects']),
+        ];
+    }
+
+    return $groups;
+}
+
+/**
+ * @param list<array<string,mixed>> $subjects
+ * @return list<string>
+ */
+function subjectCodeSet(array $subjects): array
+{
+    $codes = [];
+    foreach ($subjects as $row) {
+        $code = strtoupper(trim((string) ($row['code'] ?? '')));
+        if ($code !== '') {
+            $codes[$code] = $code;
+        }
+    }
+    $list = array_values($codes);
+    sort($list);
+
+    return $list;
+}
+
+/**
+ * @param list<array<string,mixed>> $groups
+ */
+function scheduleCommandBlocksPhrase(int $perTrack, array $groups): string
+{
+    $unit = $perTrack === 1 ? 'block' : 'blocks';
+    if (count($groups) <= 1) {
+        return $perTrack . ' ' . $unit;
+    }
+
+    $bits = [];
+    foreach ($groups as $group) {
+        $name = trim((string) ($group['majorName'] ?? ''));
+        if ($name === '') {
+            $name = trim((string) ($group['prefix'] ?? 'track'));
+        }
+        $bits[] = $perTrack . ' ' . $name;
+    }
+
+    $total = $perTrack * count($groups);
+
+    return implode(' + ', $bits) . ' ' . $unit . ' (' . $total . ' total)';
+}
+
+function classBlockPrefixForMajor(string $majorName, string $yearLevel): string
+{
+    $major = trim($majorName);
+    $year = classBlockYearToken($yearLevel);
+    if ($major === '') {
+        return $yearLevel !== '' ? $yearLevel : 'Block';
+    }
+
+    return $year !== '' ? ($major . ' ' . $year) : $major;
+}
+
+/**
+ * Named majors (especially BSIT-BA) stay in the block title. Shared 1st/2nd year
+ * catalogs keep the existing course prefix (e.g. BSIT 1).
+ *
+ * @param array<string,mixed> $group
+ * @param array<string,mixed> $parsed
+ */
+function scheduleCommandBlockPrefix(array $group, array $parsed, string $sharedPrefix): string
+{
+    $named = trim((string) ($parsed['curriculumMajor'] ?? ''));
+    $groupPrefix = trim((string) ($group['prefix'] ?? ''));
+    $groupMajor = trim((string) ($group['majorName'] ?? ''));
+    $yearLevel = (string) ($parsed['yearLevel'] ?? '');
+
+    if ($named !== '') {
+        return $groupPrefix !== '' ? $groupPrefix : classBlockPrefixForMajor($named, $yearLevel);
+    }
+    if ($groupMajor !== '' && !str_contains($groupMajor, '+')) {
+        return $groupPrefix !== '' ? $groupPrefix : classBlockPrefixForMajor($groupMajor, $yearLevel);
+    }
+    if ($sharedPrefix !== '') {
+        return $sharedPrefix;
+    }
+
+    return $groupPrefix !== '' ? $groupPrefix : ($yearLevel !== '' ? $yearLevel : 'Block');
 }
 
 /**
@@ -419,6 +1247,12 @@ function resolveDefaultCurriculumYear(
     ?string $yearLevel,
     ?string $curriculumSemester
 ): int {
+    require_once __DIR__ . '/Curriculum.php';
+    $fromActive = resolveDefaultCurriculumYearFromActive($departmentId);
+    if ($fromActive !== null) {
+        return $fromActive;
+    }
+
     $sql = 'SELECT curriculumYear FROM subject
             WHERE status = \'Active\'';
     $params = [];
@@ -610,6 +1444,18 @@ function diagnoseScheduleCommandFailure(array $baseInput, array $parsed): string
             : null);
     $input['allowedDays'] = $days;
     $input['dayCount'] = $dayCount;
+    $input['dayStartMinutes'] = isset($parsed['startTimeMinutes']) && $parsed['startTimeMinutes'] !== null
+        ? (int) $parsed['startTimeMinutes']
+        : null;
+    if (($parsed['commandKind'] ?? '') !== 'subject') {
+        $groups = buildScheduleCommandCurriculumGroups($parsed, $baseInput);
+        foreach ($groups as $group) {
+            if (($group['subjects'] ?? []) !== []) {
+                $input['subjects'] = array_values($group['subjects']);
+                break;
+            }
+        }
+    }
 
     return diagnoseRoomAvailabilityByDay($input);
 }
@@ -627,16 +1473,26 @@ function assertGeneratedAssignmentsHaveFreeRooms(
     $n = count($assignments);
     for ($i = 0; $i < $n; $i++) {
         $roomId = trim((string) ($assignments[$i]['roomId'] ?? ''));
-        if ($roomId === '') {
-            $day = (string) ($assignments[$i]['day'] ?? '');
-            throw new InvalidArgumentException(
-                ($day !== '' ? "No room available on {$day} for the needed slot(s). " : '')
-                . 'Try another day or create a new room.'
-            );
+        if ($roomId !== '') {
+            continue;
         }
+        $kind = strtoupper((string) ($assignments[$i]['sessionKind'] ?? ''));
+        $label = strtoupper(trim((string) ($assignments[$i]['roomLabel'] ?? '')));
+        if ($kind === 'NONE' || $label === 'NO ROOM') {
+            continue;
+        }
+        $day = (string) ($assignments[$i]['day'] ?? '');
+        throw new InvalidArgumentException(
+            ($day !== '' ? "No matching room available on {$day} for the needed slot(s). " : '')
+            . 'Lecture uses MST rooms, lab uses lab rooms, gym-only subjects use GYM or Campus venues. Add a room or try another day.'
+        );
     }
 
     for ($i = 0; $i < $n; $i++) {
+        $roomId = trim((string) ($assignments[$i]['roomId'] ?? ''));
+        if ($roomId === '') {
+            continue;
+        }
         for ($j = $i + 1; $j < $n; $j++) {
             $a = $assignments[$i];
             $b = $assignments[$j];
@@ -644,6 +1500,9 @@ function assertGeneratedAssignmentsHaveFreeRooms(
                 continue;
             }
             if ((string) ($a['roomId'] ?? '') !== (string) ($b['roomId'] ?? '')) {
+                continue;
+            }
+            if (roomIdAllowsScheduleOverlap((string) ($a['roomId'] ?? ''))) {
                 continue;
             }
             $aStart = normalizeScheduleTime((string) ($a['startTime'] ?? ''));
@@ -683,7 +1542,24 @@ function assertGeneratedAssignmentsHaveFreeRooms(
 
 function generateScheduleCommandPlans(array $baseInput, array $parsed, int $planCount = 3): array
 {
-    $blockCount = max(1, min(8, (int) ($parsed['blockCount'] ?? 1)));
+    $blocksPerTrack = clampScheduleCommandBlockCount((int) ($parsed['blockCount'] ?? 1));
+    $isSubject = ($parsed['commandKind'] ?? '') === 'subject';
+    $groups = $isSubject
+        ? [[
+            'majorName' => '',
+            'prefix' => '',
+            'curriculumIds' => [],
+            'subjects' => array_values($baseInput['subjects'] ?? []),
+        ]]
+        : buildScheduleCommandCurriculumGroups($parsed, $baseInput);
+    $groups = array_values(array_filter(
+        $groups,
+        static fn (array $group): bool => ($group['subjects'] ?? []) !== []
+    ));
+    if ($groups === []) {
+        return [];
+    }
+    $expectedBlocks = $blocksPerTrack * count($groups);
     $days = null;
     if (!empty($parsed['days']) && is_array($parsed['days'])) {
         $days = array_values(array_filter(
@@ -706,52 +1582,95 @@ function generateScheduleCommandPlans(array $baseInput, array $parsed, int $plan
         currentTermWindow()['academicYear'],
         (string) $parsed['scheduleSemester']
     );
+    $sharedPrefix = classBlockCoursePrefixFromName(
+        (string) $preview['blockName'],
+        (string) $parsed['yearLevel']
+    );
 
     $plans = [];
-    for ($p = 0; $p < $planCount; $p++) {
+    $targetPlans = max(1, min(5, $planCount));
+    if ($expectedBlocks >= 8) {
+        $targetPlans = 1;
+    }
+    $maxAttempts = $expectedBlocks >= 8 ? 1 : max($targetPlans, 2);
+    for ($attempt = 0; $attempt < $maxAttempts && count($plans) < $targetPlans; $attempt++) {
+        $p = $attempt;
         $reserved = array_values($baseInput['reservedAssignments'] ?? []);
         $blocks = [];
         $scores = [];
         $failed = false;
+        $globalIndex = 0;
 
-        for ($b = 0; $b < $blockCount; $b++) {
-            $input = $baseInput;
-            $input['optionCount'] = 1;
-            $input['dayCount'] = $dayCount;
-            $input['allowedDays'] = $days;
-            $input['reservedAssignments'] = $reserved;
-            $input['seed'] = 1000 + ($p * 97) + ($b * 13);
-            $input['populationSize'] = 36;
-            $input['generations'] = 40;
+        foreach ($groups as $groupIndex => $group) {
+            $prefix = scheduleCommandBlockPrefix($group, $parsed, $sharedPrefix);
+            $startNumber = nextClassBlockSequenceForPrefix(
+                (string) $parsed['departmentId'],
+                (string) $parsed['yearLevel'],
+                (int) currentTermWindow()['academicYear'],
+                (string) $parsed['scheduleSemester'],
+                $prefix
+            );
 
-            $result = generateScheduleOptions($input);
-            if (($result['options'] ?? []) === []) {
-                $failed = true;
-                break;
-            }
+            for ($b = 0; $b < $blocksPerTrack; $b++) {
+                $input = $baseInput;
+                $input['subjects'] = array_values($group['subjects']);
+                $input['optionCount'] = 1;
+                $input['dayCount'] = $dayCount;
+                $input['allowedDays'] = $days;
+                $input['excludeSaturday'] = !empty($parsed['excludeSaturday']);
+                $input['dayStartMinutes'] = isset($parsed['startTimeMinutes']) && $parsed['startTimeMinutes'] !== null
+                    ? (int) $parsed['startTimeMinutes']
+                    : null;
+                $input['reservedAssignments'] = array_values($reserved);
+                $input['seed'] = 1000 + ($p * 97) + ($globalIndex * 13) + ($groupIndex * 31);
+                $input['greedy'] = true;
 
-            $opt = $result['options'][0];
-            $blockNumber = $preview['blockNumber'] + $b;
-            $blockName = sprintf('%s Block %d', $parsed['yearLevel'], $blockNumber);
-            $opt['previewBlockNumber'] = $blockNumber;
-            $opt['previewBlockName'] = $blockName;
-            $blocks[] = $opt;
-            $scores[] = (float) ($opt['score'] ?? 0);
+                try {
+                    $result = generateScheduleOptions($input);
+                } catch (InvalidArgumentException) {
+                    $failed = true;
+                    break 2;
+                }
+                if (($result['options'] ?? []) === []) {
+                    $failed = true;
+                    break 2;
+                }
 
-            foreach ($opt['assignments'] as $assignment) {
-                $reserved[] = $assignment;
+                $opt = $result['options'][0];
+                $assignments = array_values($opt['assignments'] ?? []);
+                $blockNumber = $startNumber + $b;
+                if ($isSubject) {
+                    $baseName = trim((string) ($parsed['offeringName'] ?? $parsed['subjectCode'] ?? 'Subject'));
+                    $blockName = $b === 0 ? $baseName : ($baseName . '-' . ($b + 1));
+                } else {
+                    $blockName = formatClassBlockDisplayName($prefix, $blockNumber, false);
+                }
+                $opt['previewBlockNumber'] = $blockNumber;
+                $opt['previewBlockName'] = $blockName;
+                $opt['curriculumMajor'] = (string) ($group['majorName'] ?? '');
+                $blocks[] = $opt;
+                $scores[] = (float) ($opt['score'] ?? 0);
+
+                foreach ($assignments as $assignment) {
+                    $reserved[] = $assignment;
+                }
+                $globalIndex++;
             }
         }
 
-        if ($failed || count($blocks) !== $blockCount) {
+        if ($failed || count($blocks) !== $expectedBlocks) {
             continue;
         }
 
         $avg = $scores === [] ? 0.0 : array_sum($scores) / count($scores);
+        $packScore = optimizerPlanFacultyPackScore($blocks);
         $plans[] = [
             'rank' => count($plans) + 1,
             'score' => round($avg, 4),
-            'blockCount' => $blockCount,
+            'facultyPackScore' => round($packScore, 4),
+            'blockCount' => $expectedBlocks,
+            'blocksPerTrack' => $blocksPerTrack,
+            'splitByMajor' => count($groups) > 1,
             'dayCount' => $dayCount,
             'days' => $days,
             'daysLabel' => formatScheduleCommandDaysLabel($days, $dayCount),
@@ -761,6 +1680,18 @@ function generateScheduleCommandPlans(array $baseInput, array $parsed, int $plan
             ),
             'blocks' => $blocks,
         ];
+    }
+
+    usort($plans, static function (array $a, array $b): int {
+        $pack = ($b['facultyPackScore'] ?? 0.0) <=> ($a['facultyPackScore'] ?? 0.0);
+        if ($pack !== 0) {
+            return $pack;
+        }
+
+        return ($b['score'] ?? 0.0) <=> ($a['score'] ?? 0.0);
+    });
+    foreach ($plans as $i => $plan) {
+        $plans[$i]['rank'] = $i + 1;
     }
 
     return $plans;
@@ -794,13 +1725,14 @@ function saveGeneratedSchedulePlan(
         }
     }
 
-    $expected = max(1, (int) ($parsedCommand['blockCount'] ?? count($blocks)));
-    if (count($blocks) !== $expected) {
+    $expected = count($blocks);
+    $planCount = max(1, (int) ($plan['blockCount'] ?? $expected));
+    if ($expected !== $planCount) {
         throw new InvalidArgumentException(
             sprintf(
-                'Plan has %d block(s) but the command asked for %d. Generate again, then save the full plan.',
-                count($blocks),
-                $expected
+                'Plan has %d block(s) but expected %d. Generate again, then save the full plan.',
+                $expected,
+                $planCount
             )
         );
     }
@@ -811,15 +1743,20 @@ function saveGeneratedSchedulePlan(
     $scheduleSemester = (string) $parsedCommand['scheduleSemester'];
     $term = normalizeTermFields($academicYear, $scheduleSemester);
 
-    $claimed = claimClassBlocksBatch(
-        $departmentId,
-        $yearLevel,
-        $term['academicYear'],
-        $term['semester'],
-        $createdBy,
-        count($blocks),
-        $studentType
-    );
+    $claimed = [];
+    foreach ($blocks as $idx => $blockOption) {
+        $previewName = trim((string) ($blockOption['previewBlockName'] ?? ''));
+        $claimed[] = ensureNextClassBlock(
+            $departmentId,
+            $yearLevel,
+            $term['academicYear'],
+            $term['semester'],
+            $createdBy,
+            $studentType,
+            $previewName !== '' ? $previewName : null
+        );
+        unset($idx);
+    }
 
     $saved = [];
     $confirmedCount = 0;

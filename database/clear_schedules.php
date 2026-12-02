@@ -3,8 +3,9 @@
 declare(strict_types=1);
 
 /**
- * Wipe all teaching schedule rows (faculty + TBF) and dependent attendance/enrollment.
- * Class blocks are left in place (can be empty afterward).
+ * Wipe schedules + class blocks only. Does NOT delete rooms or subjects.
+ *
+ *   php database/clear_schedules.php
  */
 
 require dirname(__DIR__) . '/config/database.php';
@@ -12,10 +13,17 @@ require dirname(__DIR__) . '/config/database.php';
 $pdo = db();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
-$beforeSched = (int) $pdo->query('SELECT COUNT(*) FROM schedule')->fetchColumn();
-$beforeAtt = (int) $pdo->query('SELECT COUNT(*) FROM attendanceRecord')->fetchColumn();
-$beforeEnr = (int) $pdo->query('SELECT COUNT(*) FROM enrollment')->fetchColumn();
-$beforeBlocks = (int) $pdo->query('SELECT COUNT(*) FROM classBlock')->fetchColumn();
+$snap = static function (PDO $pdo, string $table): int {
+    return (int) $pdo->query("SELECT COUNT(*) FROM `{$table}`")->fetchColumn();
+};
+
+$beforeSched = $snap($pdo, 'schedule');
+$beforeAtt = $snap($pdo, 'attendanceRecord');
+$beforeEnr = $snap($pdo, 'enrollment');
+$beforeBlocks = $snap($pdo, 'classBlock');
+$beforeMembers = $snap($pdo, 'classBlockMember');
+$beforeRooms = $snap($pdo, 'room');
+$beforeSubjects = $snap($pdo, 'subject');
 
 $pdo->beginTransaction();
 try {
@@ -31,13 +39,11 @@ try {
     exit(1);
 }
 
-$afterSched = (int) $pdo->query('SELECT COUNT(*) FROM schedule')->fetchColumn();
-$afterAtt = (int) $pdo->query('SELECT COUNT(*) FROM attendanceRecord')->fetchColumn();
-$afterEnr = (int) $pdo->query('SELECT COUNT(*) FROM enrollment')->fetchColumn();
-$afterBlocks = (int) $pdo->query('SELECT COUNT(*) FROM classBlock')->fetchColumn();
-
-echo "Deleted schedules: {$beforeSched} → {$afterSched}\n";
-echo "Deleted attendance: {$beforeAtt} → {$afterAtt}\n";
-echo "Deleted enrollment: {$beforeEnr} → {$afterEnr}\n";
-echo "Deleted class blocks: {$beforeBlocks} → {$afterBlocks}\n";
+echo "Deleted schedules: {$beforeSched} → " . $snap($pdo, 'schedule') . PHP_EOL;
+echo "Deleted attendance: {$beforeAtt} → " . $snap($pdo, 'attendanceRecord') . PHP_EOL;
+echo "Deleted enrollment: {$beforeEnr} → " . $snap($pdo, 'enrollment') . PHP_EOL;
+echo "Deleted class blocks: {$beforeBlocks} → " . $snap($pdo, 'classBlock') . PHP_EOL;
+echo "Deleted block members: {$beforeMembers} → " . $snap($pdo, 'classBlockMember') . PHP_EOL;
+echo 'Rooms kept: ' . $beforeRooms . ' → ' . $snap($pdo, 'room') . PHP_EOL;
+echo 'Subjects kept: ' . $beforeSubjects . ' → ' . $snap($pdo, 'subject') . PHP_EOL;
 echo "OK\n";

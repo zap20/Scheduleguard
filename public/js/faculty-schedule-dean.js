@@ -50,6 +50,7 @@
   let facultyFilterId = "";
   let currentDetailKind = "";
   let currentDetailId = "";
+  let currentRoomPage = 0;
   let pendingLoadCommand = "";
   let pendingLoadPreview = null;
   let pendingLoadParsed = null;
@@ -104,7 +105,11 @@
   }
 
   function blockLabel(row) {
-    return (row.blockName || "").trim() || "—";
+    const name = (row.blockName || "").trim() || "—";
+    const year = yearLevelOf(row);
+    if (year === "Other") return name;
+    if (name === "—") return year;
+    return year + " · " + name;
   }
 
   function roomTitle(row) {
@@ -283,6 +288,9 @@
   function buildRoomCards(rows) {
     const map = {};
     rows.forEach(function (row) {
+      if (!window.ScheduleGrid.scheduleOccupiesRoom(row)) {
+        return;
+      }
       const id = row.roomId || roomTitle(row);
       if (!map[id]) {
         map[id] = {
@@ -329,6 +337,56 @@
     return employmentType === "PartTime" ? "Part-time" : "Full-time";
   }
 
+  function facultyMinLoadOf(faculty) {
+    if (faculty && faculty.minLoad != null && faculty.minLoad !== "") {
+      return Number(faculty.minLoad);
+    }
+    return faculty && faculty.employmentType === "PartTime" ? 3 : 8;
+  }
+
+  function facultyCurrentLoadOf(facultyId) {
+    const rows = allRows.filter(function (row) {
+      return String(row.facultyId || "").trim() === String(facultyId || "");
+    });
+    return Number(teachingLoad(withoutOverlappingMeetings(rows)).load) || 0;
+  }
+
+  function facultyHasFullLoad(faculty) {
+    return facultyCurrentLoadOf(faculty.uid) + 1e-9 >= facultyMinLoadOf(faculty);
+  }
+
+  function facultyDisplayName(faculty) {
+    const name = ((faculty && (faculty.fullName || faculty.title)) || "").trim();
+    return name + " (" + facultyEmploymentLabel(faculty && faculty.employmentType) + ")";
+  }
+
+  function yearLevelOf(row) {
+    return String((row && (row.yearLevel || row.subjectYearLevel)) || "").trim() || "Other";
+  }
+
+  function compareYearLevels(a, b) {
+    const order = ["1st Year", "2nd Year", "3rd Year", "4th Year"];
+    const ia = order.indexOf(a);
+    const ib = order.indexOf(b);
+    if (ia === -1 && ib === -1) {
+      return compareCardLabels(a, b);
+    }
+    if (ia === -1) return 1;
+    if (ib === -1) return -1;
+    return ia - ib;
+  }
+
+  function offeringYearLevel(offering) {
+    const direct = String((offering && offering.yearLevel) || "").trim();
+    if (direct) return direct;
+    const rows = (offering && offering.rows) || [];
+    for (let i = 0; i < rows.length; i++) {
+      const yl = yearLevelOf(rows[i]);
+      if (yl !== "Other") return yl;
+    }
+    return "Other";
+  }
+
   function applyFacultyEmployment(card, catalogFaculty) {
     if (catalogFaculty) {
       card.employmentType = catalogFaculty.employmentType || "Regular";
@@ -339,10 +397,15 @@
           : card.employmentType === "PartTime"
             ? 3
             : 8;
+      card.maxLoad =
+        catalogFaculty.maxLoad != null
+          ? catalogFaculty.maxLoad
+          : 9;
     } else {
       card.employmentType = "Regular";
       card.employmentLabel = "Full-time";
       card.minLoad = 8;
+      card.maxLoad = 9;
     }
     return card;
   }
@@ -464,12 +527,20 @@
     ]
       .filter(Boolean)
       .join(" ");
-    const eyebrow =
+    let eyebrow =
       card.kind === "faculty"
         ? facultyCardEyebrow(card)
         : card.hasConflict
           ? card.meta + " · conflict"
           : card.meta;
+    if (card.kind === "room") {
+      const room = roomsCatalog.find(function (r) {
+        return String(r.uid) === String(card.id);
+      });
+      if (room && window.ScheduleGrid.roomAllowsOverlap(room)) {
+        eyebrow += " · overlap";
+      }
+    }
     return (
       '<button type="button" class="' +
       escapeHtml(classes) +
@@ -482,7 +553,11 @@
       escapeHtml(eyebrow) +
       "</span>" +
       '<span class="schedule-pick-card__title">' +
-      escapeHtml(card.title) +
+      escapeHtml(
+        card.kind === "faculty"
+          ? facultyDisplayName({ fullName: card.title, employmentType: card.employmentType })
+          : card.title
+      ) +
       "</span>" +
       '<span class="schedule-pick-card__stat">' +
       escapeHtml(status) +
@@ -507,20 +582,41 @@
   function populateFacultyFilterSelect(cards) {
     if (!facultyFilterSelectEl) return;
     const prev = facultyFilterId;
-    const options =
+    const fullTime = cards.filter(function (card) {
+      return card.employmentType !== "PartTime";
+    });
+    const partTime = cards.filter(function (card) {
+      return card.employmentType === "PartTime";
+    });
+    const optionHtml = function (card) {
+      return (
+        '<option value="' +
+        escapeHtml(card.id) +
+        '">' +
+        escapeHtml(facultyDisplayName({ fullName: card.title, employmentType: card.employmentType })) +
+        "</option>"
+      );
+    };
+    const groupHtml = function (label, list) {
+      if (!list.length) return "";
+      return (
+        '<optgroup label="' +
+        escapeHtml(label) +
+        '">' +
+        list
+          .slice()
+          .sort(function (a, b) {
+            return compareCardLabels(a.title, b.title);
+          })
+          .map(optionHtml)
+          .join("") +
+        "</optgroup>"
+      );
+    };
+    facultyFilterSelectEl.innerHTML =
       '<option value="">All faculty…</option>' +
-      cards
-        .map(function (card) {
-          return (
-            '<option value="' +
-            escapeHtml(card.id) +
-            '">' +
-            escapeHtml(card.title) +
-            "</option>"
-          );
-        })
-        .join("");
-    facultyFilterSelectEl.innerHTML = options;
+      groupHtml("Full-time", fullTime) +
+      groupHtml("Part-time", partTime);
     facultyFilterSelectEl.value = prev;
     if (facultyFilterSelectEl.value !== prev) {
       facultyFilterId = "";
@@ -550,8 +646,17 @@
       if (facultyFilterId && String(card.id) !== String(facultyFilterId)) {
         return false;
       }
-      if (q && String(card.title || "").toLowerCase().indexOf(q) === -1) {
-        return false;
+      if (q) {
+        const hay = [
+          card.title,
+          facultyEmploymentLabel(card.employmentType),
+          card.employmentType === "PartTime" ? "part-time" : "full-time",
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (hay.indexOf(q) === -1) {
+          return false;
+        }
       }
       return true;
     });
@@ -605,44 +710,56 @@
         })
         .join("");
     } else {
-      const full = cards.filter(function (card) {
-        return card.loadBand === "full";
-      }).sort(function (a, b) {
-        return compareCardLabels(a.title, b.title);
-      });
-      const noLoad = cards
-        .filter(function (card) {
-          return facultyHasNoLoad(card);
-        })
-        .sort(function (a, b) {
-          return compareCardLabels(a.title, b.title);
-        });
-      const under = cards
-        .filter(function (card) {
-          return card.loadBand !== "full" && !facultyHasNoLoad(card);
-        })
-        .sort(function (a, b) {
-          return compareCardLabels(a.title, b.title);
-        });
+      const empSections = [
+        { label: "Full-time", match: function (card) { return card.employmentType !== "PartTime"; } },
+        { label: "Part-time", match: function (card) { return card.employmentType === "PartTime"; } },
+      ];
+      const loadSections = [
+        { label: "Full load", match: function (card) { return card.loadBand === "full"; } },
+        { label: "No load yet", match: facultyHasNoLoad },
+        { label: "Underload", match: function (card) { return card.loadBand !== "full" && !facultyHasNoLoad(card); } },
+      ];
       cardsEl.className = "";
-      cardsEl.innerHTML =
-        (full.length
-          ? '<section class="room-grid-section"><h3 class="room-grid-section__label">Faculty · Full load (8+)</h3><div class="schedule-card-grid">' +
-            full.map(cardHtml).join("") +
-            "</div></section>"
-          : "") +
-        (noLoad.length
-          ? '<section class="room-grid-section"><h3 class="room-grid-section__label">Faculty · No load yet (' +
-            noLoad.length +
-            ')</h3><div class="schedule-card-grid">' +
-            noLoad.map(cardHtml).join("") +
-            "</div></section>"
-          : "") +
-        (under.length
-          ? '<section class="room-grid-section"><h3 class="room-grid-section__label">Faculty · Underload (&lt; 8)</h3><div class="schedule-card-grid">' +
-            under.map(cardHtml).join("") +
-            "</div></section>"
-          : "");
+      cardsEl.innerHTML = empSections
+        .map(function (emp) {
+          const empCards = cards.filter(emp.match);
+          if (!empCards.length) return "";
+          const inner = loadSections
+            .map(function (band) {
+              const bandCards = empCards
+                .filter(band.match)
+                .sort(function (a, b) {
+                  return compareCardLabels(a.title, b.title);
+                });
+              if (!bandCards.length) return "";
+              return (
+                '<h4 class="room-grid-section__label" style="margin-top:0.85rem">' +
+                escapeHtml(emp.label) +
+                " · " +
+                escapeHtml(band.label) +
+                " (" +
+                bandCards.length +
+                ")</h4>" +
+                '<div class="schedule-card-grid">' +
+                bandCards.map(cardHtml).join("") +
+                "</div>"
+              );
+            })
+            .join("");
+          return (
+            '<section class="room-grid-section room-grid-section--split">' +
+            '<h3 class="room-grid-section__label room-grid-section__label--split">' +
+            "<span>" +
+            escapeHtml(emp.label) +
+            "</span>" +
+            '<span class="room-grid-section__count">' +
+            empCards.length +
+            " faculty</span></h3>" +
+            inner +
+            "</section>"
+          );
+        })
+        .join("");
     }
 
     cardsEl.querySelectorAll(".schedule-pick-card").forEach(function (btn) {
@@ -710,66 +827,266 @@
     );
   }
 
-  async function removeLoadByScheduleId(scheduleId, label, opts) {
-    const scheduleIdTrim = (scheduleId || "").trim();
-    if (!scheduleIdTrim) return;
-    const skipConfirm = !!(opts && opts.skipConfirm);
-    if (!skipConfirm) {
-      const ok = window.confirm(
-        "Remove this meeting?\n\n" +
-          (label || "Subject / time") +
-          "\n\nOnly this time slot returns to TBF. Other meetings for the same subject stay assigned."
-      );
-      if (!ok) return;
-    }
+  const removeLoadModal = document.getElementById("remove-load-modal");
+  const removeLoadSummary = document.getElementById("remove-load-summary");
+  const removeLoadFacultyWrap = document.getElementById("remove-load-faculty-wrap");
+  const removeLoadFacultySelect = document.getElementById("remove-load-faculty-id");
+  const removeLoadModalError = document.getElementById("remove-load-modal-error");
+  const removeLoadCancel = document.getElementById("remove-load-cancel");
+  const removeLoadConfirm = document.getElementById("remove-load-confirm");
+  let pendingRemoveLoad = null;
 
+  function facultyIdForSchedule(scheduleId) {
+    const row = allRows.find(function (r) {
+      return String(r.uid) === String(scheduleId);
+    });
+    if (row && row.facultyId) return String(row.facultyId);
+    if (currentDetailKind === "faculty" && currentDetailId) {
+      return String(currentDetailId);
+    }
+    return "";
+  }
+
+  function fillRemoveLoadFacultySelect(excludeFacultyId) {
+    if (removeFacultySearch) {
+      removeFacultySearch.setExclude(excludeFacultyId);
+      removeFacultySearch.clear();
+    }
+  }
+
+  function selectedRemoveLoadMode() {
+    const checked = document.querySelector('input[name="remove-load-mode"]:checked');
+    return checked ? checked.value : "tbf";
+  }
+
+  function syncRemoveLoadFacultyVisibility() {
+    const reassign = selectedRemoveLoadMode() === "reassign";
+    if (removeLoadFacultyWrap) removeLoadFacultyWrap.hidden = !reassign;
+    if (removeLoadConfirm) {
+      removeLoadConfirm.textContent = reassign ? "Assign to faculty" : "Remove to TBF";
+      removeLoadConfirm.className = reassign ? "btn" : "btn btn-danger";
+    }
+  }
+
+  function showRemoveLoadModalError(message) {
+    if (!removeLoadModalError) return;
+    removeLoadModalError.textContent = message || "";
+    removeLoadModalError.hidden = !message;
+    if (message) removeLoadModalError.classList.add("show");
+    else removeLoadModalError.classList.remove("show");
+  }
+
+  function closeRemoveLoadModal() {
+    pendingRemoveLoad = null;
+    if (removeLoadModal) removeLoadModal.hidden = true;
+    showRemoveLoadModalError("");
+    if (removeLoadConfirm) {
+      removeLoadConfirm.disabled = false;
+      syncRemoveLoadFacultyVisibility();
+    }
+  }
+
+  function openRemoveLoadModal(scheduleId, label) {
+    const scheduleIdTrim = (scheduleId || "").trim();
+    if (!scheduleIdTrim || !removeLoadModal) return;
+    pendingRemoveLoad = {
+      scheduleId: scheduleIdTrim,
+      label: label || "this meeting",
+      facultyId: facultyIdForSchedule(scheduleIdTrim),
+    };
+    if (removeLoadSummary) {
+      removeLoadSummary.textContent = "Remove " + pendingRemoveLoad.label + "?";
+    }
+    const tbfRadio = document.querySelector('input[name="remove-load-mode"][value="tbf"]');
+    if (tbfRadio) tbfRadio.checked = true;
+    fillRemoveLoadFacultySelect(pendingRemoveLoad.facultyId);
+    if (removeLoadFacultySelect) removeLoadFacultySelect.value = "";
+    showRemoveLoadModalError("");
+    syncRemoveLoadFacultyVisibility();
+    removeLoadModal.hidden = false;
+  }
+
+  async function refreshAfterLoadChange() {
+    const kind = currentDetailKind;
+    const id = currentDetailId;
+    await load({ keepDetail: true });
+    if (kind && id) {
+      openDetail(kind, id);
+    }
+  }
+
+  function showLoadChangeSuccess(message) {
+    alertEl.classList.remove("alert-error");
+    alertEl.classList.add("alert-success");
+    alertEl.textContent = message;
+    alertEl.classList.add("show");
+    setTimeout(function () {
+      alertEl.classList.remove("show");
+      alertEl.classList.remove("alert-success");
+      alertEl.classList.add("alert-error");
+    }, 3500);
+  }
+
+  async function applyRemoveLoadChoice() {
+    if (!pendingRemoveLoad) return;
+    const scheduleIdTrim = pendingRemoveLoad.scheduleId;
+    const mode = selectedRemoveLoadMode();
+    const toFacultyId = removeLoadFacultySelect ? removeLoadFacultySelect.value.trim() : "";
+    if (mode === "reassign" && !toFacultyId) {
+      showRemoveLoadModalError("Select a faculty to receive this meeting.");
+      return;
+    }
+    showRemoveLoadModalError("");
     alertEl.classList.remove("show");
+    if (removeLoadConfirm) {
+      removeLoadConfirm.disabled = true;
+      removeLoadConfirm.textContent = mode === "reassign" ? "Assigning…" : "Removing…";
+    }
     try {
+      if (mode === "reassign") {
+        const res = await Api.api("/schedules/reassign-load.php", {
+          method: "POST",
+          body: JSON.stringify({
+            scheduleId: scheduleIdTrim,
+            facultyId: toFacultyId,
+          }),
+        });
+        const result = (res && res.data && res.data.result) || {};
+        closeRemoveLoadModal();
+        await refreshAfterLoadChange();
+        const when =
+          result.day && result.startTime
+            ? " (" + result.day + " " + result.startTime + ")"
+            : "";
+        showLoadChangeSuccess(
+          "Moved " +
+            (result.subjectCode || "meeting") +
+            when +
+            " from " +
+            (result.fromFacultyName || "faculty") +
+            " to " +
+            (result.toFacultyName || "another faculty") +
+            "."
+        );
+        return;
+      }
+
       const res = await Api.api("/schedules/remove-load.php", {
         method: "POST",
         body: JSON.stringify({ scheduleId: scheduleIdTrim }),
       });
       const result = (res && res.data && res.data.result) || {};
-      const kind = currentDetailKind;
-      const id = currentDetailId;
-      await load({ keepDetail: true });
-      if (kind && id) {
-        openDetail(kind, id);
-      }
+      closeRemoveLoadModal();
+      await refreshAfterLoadChange();
       if (result.subjectCode) {
-        alertEl.classList.remove("alert-error");
-        alertEl.classList.add("alert-success");
         const when =
           result.day && result.startTime
             ? " (" + result.day + " " + result.startTime + ")"
             : "";
-        alertEl.textContent =
-          "Removed " +
-          result.subjectCode +
-          when +
-          " → TBF.";
-        alertEl.classList.add("show");
-        setTimeout(function () {
-          alertEl.classList.remove("show");
-          alertEl.classList.remove("alert-success");
-          alertEl.classList.add("alert-error");
-        }, 3500);
+        showLoadChangeSuccess("Removed " + result.subjectCode + when + " → TBF.");
       }
     } catch (err) {
-      alertEl.classList.remove("alert-success");
-      alertEl.classList.add("alert-error");
-      alertEl.textContent = err.message || "Unable to remove load.";
-      alertEl.classList.add("show");
+      if (removeLoadConfirm) {
+        removeLoadConfirm.disabled = false;
+        syncRemoveLoadFacultyVisibility();
+      }
+      showRemoveLoadModalError(err.message || "Unable to update this load.");
     }
   }
 
+  async function removeLoadByScheduleId(scheduleId, label, opts) {
+    const scheduleIdTrim = (scheduleId || "").trim();
+    if (!scheduleIdTrim) return;
+    if (opts && opts.skipConfirm) {
+      pendingRemoveLoad = { scheduleId: scheduleIdTrim, label: label || "this meeting" };
+      const tbfRadio = document.querySelector('input[name="remove-load-mode"][value="tbf"]');
+      if (tbfRadio) tbfRadio.checked = true;
+      await applyRemoveLoadChoice();
+      return;
+    }
+    openRemoveLoadModal(scheduleIdTrim, label);
+  }
+
+  if (removeLoadCancel) {
+    removeLoadCancel.addEventListener("click", closeRemoveLoadModal);
+  }
+  if (removeLoadConfirm) {
+    removeLoadConfirm.addEventListener("click", applyRemoveLoadChoice);
+  }
+  if (removeLoadModal) {
+    removeLoadModal.addEventListener("click", function (ev) {
+      if (ev.target === removeLoadModal) closeRemoveLoadModal();
+    });
+    removeLoadModal.querySelectorAll('input[name="remove-load-mode"]').forEach(function (radio) {
+      radio.addEventListener("change", function () {
+        showRemoveLoadModalError("");
+        syncRemoveLoadFacultyVisibility();
+      });
+    });
+  }
+
+  function catalogRoomById(id) {
+    return (
+      roomsCatalog.find(function (r) {
+        return String(r.uid) === String(id);
+      }) || null
+    );
+  }
+
+  function roomPageBarHtml(pages, pageIndex, room) {
+    if (!pages || pages.length < 2) return "";
+    return (
+      '<div class="sg-page-bar" role="tablist" aria-label="Overlap pages">' +
+      pages
+        .map(function (_, i) {
+          return (
+            '<button type="button" class="sg-page-btn' +
+            (i === pageIndex ? " is-active" : "") +
+            '" data-room-page="' +
+            i +
+            '">' +
+            escapeHtml(window.ScheduleGrid.overlapPageLabel(room, i)) +
+            "</button>"
+          );
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+
+  function bindRoomPageButtons() {
+    gridEl.querySelectorAll("[data-room-page]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        currentRoomPage = parseInt(btn.getAttribute("data-room-page"), 10) || 0;
+        openDetail(currentDetailKind, currentDetailId);
+      });
+    });
+  }
+
   function openDetail(kind, id) {
+    if (kind !== currentDetailKind || id !== currentDetailId) {
+      currentRoomPage = 0;
+    }
     currentDetailKind = kind || "";
     currentDetailId = id || "";
     // Show all meetings (including room/faculty overlaps) — same as mobile.
     // Teaching-load chips still use withoutOverlappingMeetings() in cardHtml.
     const rows = rowsForCard(kind, id);
     const title = cardTitle(kind, id);
+    const room =
+      kind === "room"
+        ? catalogRoomById(id) ||
+          (window.ScheduleGrid.inferRoomFromMeetings
+            ? window.ScheduleGrid.inferRoomFromMeetings(rows)
+            : null)
+        : null;
+    const pages =
+      kind === "room" && window.ScheduleGrid.partitionMeetingsIntoPages
+        ? window.ScheduleGrid.partitionMeetingsIntoPages(rows)
+        : [rows];
+    if (currentRoomPage >= pages.length) currentRoomPage = 0;
+    const usePages = kind === "room" && pages.length > 1;
+    const visibleRows = usePages ? pages[currentRoomPage] || [] : rows;
 
     cardsView.hidden = true;
     detailView.hidden = false;
@@ -780,7 +1097,12 @@
       if (detailAddLoadBtn) detailAddLoadBtn.hidden = false;
       const clean = withoutOverlappingMeetings(rows);
       const tl = teachingLoad(clean);
-      const overCap = tl.load >= 8.99;
+      const fac = facultyCatalog.find(function (f) {
+        return String(f.uid) === String(id);
+      });
+      const maxLoad =
+        fac && fac.maxLoad != null ? Number(fac.maxLoad) : 9;
+      const overCap = tl.load + 1e-9 >= maxLoad;
       detailSub.innerHTML =
         (overCap
           ? '<div class="load-cap-warning" style="margin-bottom:0.5rem">Teaching load is <strong>' +
@@ -801,8 +1123,20 @@
         "</strong>";
     } else {
       if (detailAddLoadBtn) detailAddLoadBtn.hidden = true;
-      detailSub.textContent =
-        "Room weekly availability · " + rows.length + " meeting(s)";
+      if (usePages) {
+        detailSub.textContent =
+          window.ScheduleGrid.overlapPageLabel(room, currentRoomPage) +
+          " of " +
+          pages.length +
+          " · " +
+          visibleRows.length +
+          " meeting(s) on this page · " +
+          rows.length +
+          " total";
+      } else {
+        detailSub.textContent =
+          "Room weekly availability · " + rows.length + " meeting(s)";
+      }
     }
     if (!rows.length) {
       gridEl.innerHTML = "";
@@ -812,17 +1146,38 @@
     }
 
     emptyEl.hidden = true;
-    gridEl.innerHTML = window.renderScheduleGrid(toGridBlocks(rows), {
-      clickable: kind === "faculty",
-    });
+    gridEl.innerHTML =
+      (kind === "room" ? roomPageBarHtml(pages, currentRoomPage, room) : "") +
+      window.renderScheduleGrid(toGridBlocks(visibleRows), {
+        clickable: kind === "faculty",
+      });
+    if (kind === "room") {
+      bindRoomPageButtons();
+    }
 
     const removeHead = document.getElementById("schedule-remove-head");
     if (removeHead) {
       removeHead.hidden = kind !== "faculty";
     }
 
-    bodyEl.innerHTML = rows
-      .map(function (row) {
+    const meetingGroups = {};
+    visibleRows.forEach(function (row) {
+      const key = yearLevelOf(row);
+      if (!meetingGroups[key]) meetingGroups[key] = [];
+      meetingGroups[key].push(row);
+    });
+    const meetingCols = kind === "faculty" ? 6 : 5;
+    bodyEl.innerHTML = Object.keys(meetingGroups)
+      .sort(compareYearLevels)
+      .map(function (yearKey) {
+        const header =
+          '<tr class="year-group-row"><td colspan="' +
+          meetingCols +
+          '">' +
+          escapeHtml(yearKey) +
+          "</td></tr>";
+        const rowsHtml = meetingGroups[yearKey]
+          .map(function (row) {
         const removeCell =
           kind === "faculty"
             ? "<td class=\"cell-action\">" +
@@ -863,6 +1218,9 @@
           removeCell +
           "</tr>"
         );
+          })
+          .join("");
+        return header + rowsHtml;
       })
       .join("");
   }
@@ -878,6 +1236,7 @@
   function showCards() {
     currentDetailKind = "";
     currentDetailId = "";
+    currentRoomPage = 0;
     detailView.hidden = true;
     listPanel.hidden = true;
     cardsView.hidden = false;
@@ -927,6 +1286,7 @@
       }
       syncDepartmentChip();
       allRows = filterRowsForViewer(result.data.schedules || []);
+      if (loadFacultySearch) loadFacultySearch.refreshSelectedLabel();
       const term = result.data.term;
       const termChip = document.getElementById("term-chip");
       if (termChip && term) {
@@ -978,8 +1338,15 @@
   if (detailAddLoadBtn) {
     detailAddLoadBtn.addEventListener("click", function () {
       if (currentDetailKind !== "faculty" || !currentDetailId) return;
-      const select = document.getElementById("load-faculty-id");
-      if (select) select.value = String(currentDetailId);
+      const fac = facultyCatalog.find(function (f) {
+        return String(f.uid) === String(currentDetailId);
+      });
+      if (fac) {
+        loadFacultySearch.selectFaculty(fac);
+      } else {
+        const select = document.getElementById("load-faculty-id");
+        if (select) select.value = String(currentDetailId);
+      }
       const input = document.getElementById("load-command-text");
       if (input) {
         input.placeholder = "e.g. 3 loads  or  3 loads 5pm up  or  3 loads 7 am to 9 am";
@@ -1087,6 +1454,95 @@
     return checked;
   }
 
+  function meetingRowsFromOffering(offering) {
+    if (offering && offering.rows && offering.rows.length) {
+      return offering.rows;
+    }
+    return ((offering && offering.meetings) || []).map(function (m) {
+      return {
+        day: m.day,
+        startTime: m.startTime,
+        endTime: m.endTime,
+        roomLabel: m.roomLabel,
+        subjectCode: offering.subjectCode,
+        subjectName: offering.subjectTitle,
+        blockName: offering.blockLabel,
+      };
+    });
+  }
+
+  function plannedOfferingsToGridBlocks(offerings) {
+    const blocks = [];
+    (offerings || []).forEach(function (offering) {
+      meetingRowsFromOffering(offering).forEach(function (row) {
+        const merged = {
+          day: row.day,
+          startTime: row.startTime,
+          endTime: row.endTime,
+          roomLabel: row.roomLabel || row.roomName || "",
+          roomBuilding: row.roomBuilding,
+          roomName: row.roomName,
+          subjectCode: row.subjectCode || offering.subjectCode,
+          subjectName: row.subjectName || offering.subjectTitle,
+          blockName: row.blockName || row.blockLabel || offering.blockLabel,
+          instructor: row.instructor || row.facultyName || "",
+        };
+        blocks.push({
+          day: merged.day,
+          startTime: merged.startTime,
+          endTime: merged.endTime,
+          label: window.ScheduleGrid.meetingGridLabel(merged, {
+            includeInstructor: false,
+            includeBlock: true,
+          }),
+          scheduleId: row.uid || "",
+        });
+      });
+    });
+    return blocks;
+  }
+
+  function existingFacultyGridBlocks(facultyId) {
+    const id = String(facultyId || "").trim();
+    if (!id) return [];
+    return toGridBlocks(rowsForCard("faculty", id));
+  }
+
+  function renderLoadPreviewGrid(preview) {
+    const gridHost = document.getElementById("load-preview-grid");
+    if (!gridHost || !window.renderScheduleGrid) return;
+    const facultyId =
+      pendingLoadFacultyId ||
+      (preview && preview.faculty && preview.faculty.uid) ||
+      "";
+    const keys = pendingSelectedOfferingKeys.slice();
+    const planned = plannedOfferingsToGridBlocks(
+      uniqueOfferingsByKey((preview && preview.allOfferings) || [], keys)
+    );
+    const existing = existingFacultyGridBlocks(facultyId);
+    const existingIds = {};
+    existing.forEach(function (b) {
+      if (b.scheduleId) existingIds[String(b.scheduleId)] = true;
+    });
+    const newPlanned = planned.filter(function (b) {
+      return !b.scheduleId || !existingIds[String(b.scheduleId)];
+    });
+    const blocks = existing.concat(newPlanned);
+    if (!blocks.length) {
+      gridHost.innerHTML =
+        '<p class="panel-sub" style="margin:0">No meetings to show on the weekly grid yet.</p>';
+      return;
+    }
+    const existingNote = existing.length
+      ? "Current meetings plus planned offerings."
+      : "Planned offerings for this faculty.";
+    gridHost.innerHTML =
+      '<p class="panel-sub" style="margin:0 0 0.45rem"><strong>Weekly schedule</strong> — ' +
+      existingNote +
+      "</p>" +
+      window.renderScheduleGrid(blocks, { clickable: false });
+  }
+
   function uniqueOfferingsByKey(offerings, keys) {
     const seen = {};
     const out = [];
@@ -1176,25 +1632,220 @@
         escapeHtml(String(afterAssign)) + "</strong>";
   }
 
-  function fillLoadFacultySelect() {
-    const select = document.getElementById("load-faculty-id");
-    if (!select) return;
-    const keep = select.value;
-    select.innerHTML = '<option value="">Select faculty\u2026</option>';
-    facultyCatalog
-      .slice()
-      .sort(function (a, b) {
-        return compareCardLabels(a.fullName, b.fullName);
-      })
-      .forEach(function (f) {
-        const opt = document.createElement("option");
-        opt.value = f.uid;
-        const emp = f.employmentType === "PartTime" ? "Part-time" : "Regular";
-        const min = f.minLoad != null ? f.minLoad : (f.employmentType === "PartTime" ? 3 : 8);
-        opt.textContent = f.fullName + " \u00b7 " + emp + " (min " + min + ")";
-        select.appendChild(opt);
+  function createFacultySearchController(config) {
+    const idInput = document.getElementById(config.idInputId);
+    const searchInput = document.getElementById(config.searchInputId);
+    const resultsEl = document.getElementById(config.resultsId);
+    if (!idInput || !searchInput || !resultsEl) {
+      return {
+        selectFaculty: function () {},
+        refreshSelectedLabel: function () {},
+        setExclude: function () {},
+        clear: function () {},
+      };
+    }
+    let activeIndex = -1;
+    let excludeId = "";
+
+    function findById(uid) {
+      return facultyCatalog.find(function (f) {
+        return String(f.uid) === String(uid);
       });
-    if (keep) select.value = keep;
+    }
+
+    function optionLabel(faculty) {
+      return facultyDisplayName(faculty);
+    }
+
+    function haystack(faculty) {
+      return [
+        faculty.fullName,
+        facultyEmploymentLabel(faculty.employmentType),
+        faculty.employmentType === "PartTime" ? "part-time" : "full-time",
+        facultyHasFullLoad(faculty) ? "full load" : "underload",
+      ]
+        .join(" ")
+        .toLowerCase();
+    }
+
+    function matches() {
+      const q = searchInput.value.trim().toLowerCase();
+      const selected = findById(idInput.value);
+      let list = facultyCatalog.filter(function (f) {
+        return String(f.uid) !== String(excludeId);
+      });
+      if (!(selected && searchInput.value.trim() === optionLabel(selected)) && q) {
+        list = list.filter(function (f) {
+          return haystack(f).indexOf(q) !== -1;
+        });
+      }
+      list.sort(function (a, b) {
+        const emp = Number(a.employmentType === "PartTime") - Number(b.employmentType === "PartTime");
+        if (emp !== 0) return emp;
+        const full = Number(facultyHasFullLoad(b)) - Number(facultyHasFullLoad(a));
+        if (full !== 0) return -full;
+        return compareCardLabels(a.fullName, b.fullName);
+      });
+      return list;
+    }
+
+    function selectFaculty(faculty) {
+      if (!faculty) return;
+      idInput.value = faculty.uid;
+      searchInput.value = optionLabel(faculty);
+      resultsEl.hidden = true;
+      activeIndex = -1;
+    }
+
+    function renderResults() {
+      const list = matches();
+      activeIndex = -1;
+      if (!facultyCatalog.length) {
+        resultsEl.innerHTML = '<li class="student-search-empty">No faculty in this department.</li>';
+        resultsEl.hidden = false;
+        return;
+      }
+      if (!list.length) {
+        resultsEl.innerHTML = '<li class="student-search-empty">No matching faculty.</li>';
+        resultsEl.hidden = false;
+        return;
+      }
+      const groups = [
+        { key: "Full-time", items: list.filter(function (f) { return f.employmentType !== "PartTime"; }) },
+        { key: "Part-time", items: list.filter(function (f) { return f.employmentType === "PartTime"; }) },
+      ];
+      resultsEl.innerHTML = groups
+        .filter(function (group) {
+          return group.items.length > 0;
+        })
+        .map(function (group) {
+          const items = group.items
+            .map(function (f) {
+              const load = facultyCurrentLoadOf(f.uid);
+              const min = facultyMinLoadOf(f);
+              const full = facultyHasFullLoad(f);
+              return (
+                '<li><button type="button" role="option" data-faculty-id="' +
+                escapeHtml(f.uid) +
+                '">' +
+                escapeHtml(optionLabel(f)) +
+                '<span class="cell-muted">Load ' +
+                escapeHtml(formatLoadExact(load)) +
+                " · min " +
+                escapeHtml(String(min)) +
+                "</span>" +
+                (full
+                  ? '<span class="student-search-badge student-search-badge--full">Full load</span>'
+                  : "") +
+                "</button></li>"
+              );
+            })
+            .join("");
+          return (
+            '<li class="student-search-empty">' +
+            escapeHtml(group.key) +
+            " · " +
+            group.items.length +
+            "</li>" +
+            items
+          );
+        })
+        .join("");
+      resultsEl.hidden = false;
+    }
+
+    function highlight(index) {
+      const buttons = resultsEl.querySelectorAll("button[data-faculty-id]");
+      if (!buttons.length) {
+        activeIndex = -1;
+        return;
+      }
+      activeIndex = (index + buttons.length) % buttons.length;
+      buttons.forEach(function (btn, i) {
+        btn.classList.toggle("is-active", i === activeIndex);
+      });
+      buttons[activeIndex].scrollIntoView({ block: "nearest" });
+    }
+
+    searchInput.addEventListener("focus", renderResults);
+    searchInput.addEventListener("input", function () {
+      const selected = findById(idInput.value);
+      if (!selected || searchInput.value.trim() !== optionLabel(selected)) {
+        idInput.value = "";
+      }
+      renderResults();
+    });
+    searchInput.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") {
+        resultsEl.hidden = true;
+        activeIndex = -1;
+        return;
+      }
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        if (resultsEl.hidden) renderResults();
+        highlight(activeIndex + 1);
+        return;
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        if (resultsEl.hidden) renderResults();
+        highlight(activeIndex - 1);
+        return;
+      }
+      if (event.key === "Enter" && !resultsEl.hidden) {
+        const active = resultsEl.querySelector("button.is-active");
+        if (active) {
+          event.preventDefault();
+          selectFaculty(findById(active.getAttribute("data-faculty-id")));
+        }
+      }
+    });
+    resultsEl.addEventListener("mousedown", function (event) {
+      const btn = event.target.closest("button[data-faculty-id]");
+      if (!btn) return;
+      event.preventDefault();
+      selectFaculty(findById(btn.getAttribute("data-faculty-id")));
+    });
+    document.addEventListener("mousedown", function (event) {
+      if (searchInput.contains(event.target) || resultsEl.contains(event.target)) {
+        return;
+      }
+      resultsEl.hidden = true;
+      activeIndex = -1;
+    });
+
+    return {
+      selectFaculty: selectFaculty,
+      refreshSelectedLabel: function () {
+        const selected = findById(idInput.value);
+        if (selected) searchInput.value = optionLabel(selected);
+      },
+      setExclude: function (id) {
+        excludeId = String(id || "");
+      },
+      clear: function () {
+        idInput.value = "";
+        searchInput.value = "";
+        resultsEl.hidden = true;
+        activeIndex = -1;
+      },
+    };
+  }
+
+  const loadFacultySearch = createFacultySearchController({
+    idInputId: "load-faculty-id",
+    searchInputId: "load-faculty-search",
+    resultsId: "load-faculty-search-results",
+  });
+  const removeFacultySearch = createFacultySearchController({
+    idInputId: "remove-load-faculty-id",
+    searchInputId: "remove-load-faculty-search",
+    resultsId: "remove-load-faculty-search-results",
+  });
+
+  function fillLoadFacultySelect() {
+    loadFacultySearch.refreshSelectedLabel();
   }
 
   // Render the offerings table, optionally filtered by subject search term
@@ -1210,7 +1861,8 @@
           return (
             String(o.subjectCode || "").toLowerCase().includes(q) ||
             String(o.subjectTitle || "").toLowerCase().includes(q) ||
-            String(o.blockLabel || "").toLowerCase().includes(q)
+            String(o.blockLabel || "").toLowerCase().includes(q) ||
+            String(o.yearLevel || "").toLowerCase().includes(q)
           );
         })
       : offerings;
@@ -1235,8 +1887,8 @@
     const tbody = tableEl.querySelector("tbody");
     if (!tbody) return;
 
+    const cols = 6 + (showSubjectCol ? 1 : 0) + 1;
     if (!filtered.length) {
-      const cols = 6 + (showSubjectCol ? 1 : 0) + 1;
       tbody.innerHTML =
         '<tr><td colspan="' + cols + '" class="cell-muted" style="text-align:center;padding:1.25rem">' +
         (q ? "No schedules match \u201c" + escapeHtml(q) + "\u201d." : "No conflict-free schedules available.") +
@@ -1244,19 +1896,34 @@
       return;
     }
 
-    tbody.innerHTML = filtered
-      .map(function (o) {
+    const yearGroups = {};
+    filtered.forEach(function (o) {
+      const key = offeringYearLevel(o);
+      if (!yearGroups[key]) yearGroups[key] = [];
+      yearGroups[key].push(o);
+    });
+    tbody.innerHTML = Object.keys(yearGroups)
+      .sort(compareYearLevels)
+      .map(function (yearKey) {
+        const header =
+          '<tr class="year-group-row"><td colspan="' +
+          cols +
+          '">' +
+          escapeHtml(yearKey) +
+          "</td></tr>";
+        const rowsHtml = yearGroups[yearKey]
+          .map(function (o) {
         const lec = o.lectureHours != null ? o.lectureHours : (subj.lectureHours != null ? subj.lectureHours : 0);
         const lab = o.labHours != null ? o.labHours : (subj.labHours != null ? subj.labHours : 0);
-        // Keep checked state if user already ticked it
         const alreadyChecked = pendingSelectedOfferingKeys.indexOf(String(o.offeringKey)) !== -1;
+        const blockText = (o.yearLevel ? o.yearLevel + " · " : "") + (o.blockLabel || "\u2014");
         return (
           "<tr>" +
           '<td><input type="checkbox" class="load-offering-pick" data-offering-key="' +
           escapeHtml(String(o.offeringKey || "")) +
           '"' + (alreadyChecked ? " checked" : "") + " /></td>" +
           (showSubjectCol ? "<td>" + escapeHtml(o.subjectCode || "\u2014") + "</td>" : "") +
-          "<td>" + escapeHtml(o.blockLabel || "\u2014") + "</td>" +
+          "<td>" + escapeHtml(blockText) + "</td>" +
           '<td class="cell-muted">' + escapeHtml(o.scheduleText || "\u2014") + "</td>" +
           "<td>" + escapeHtml(String(lec)) + "</td>" +
           "<td>" + escapeHtml(String(lab)) + "</td>" +
@@ -1267,6 +1934,9 @@
           "</td>" +
           "</tr>"
         );
+          })
+          .join("");
+        return header + rowsHtml;
       })
       .join("");
   }
@@ -1282,7 +1952,7 @@
       "<div><dt>Faculty</dt><dd>" +
       escapeHtml(fac.fullName || "\u2014") +
       (fac.employmentType
-        ? " &middot; " + escapeHtml(fac.employmentType === "PartTime" ? "Part-time" : "Regular") +
+        ? " &middot; " + escapeHtml(fac.employmentType === "PartTime" ? "Part-time" : "Full-time") +
           " (min " + escapeHtml(String(fac.minLoad != null ? fac.minLoad : "\u2014")) + ")"
         : "") +
       (fac.currentLoad != null
@@ -1354,6 +2024,7 @@
       }
       if (confirmBtn) confirmBtn.textContent = "Confirm & assign";
       previewEl.innerHTML =
+        '<div id="load-preview-grid" class="load-preview-grid"></div>' +
         '<p class="panel-sub" style="margin:0 0 0.6rem"><strong>System-chosen schedule</strong> — conflict-free offerings totaling ' +
         (preview.loadWindowMin != null && preview.loadWindowMax != null
           ? "<strong>" + escapeHtml(String(preview.loadWindowMin)) + "&ndash;" + escapeHtml(String(preview.loadWindowMax)) + "</strong> load"
@@ -1392,6 +2063,7 @@
         "</tbody></table></div>" +
         '<div id="load-selection-totals" class="panel-sub" style="margin-top:0.75rem"></div>';
       updateLoadSelectionTotals(preview);
+      renderLoadPreviewGrid(preview);
       return;
     }
 
@@ -1399,6 +2071,7 @@
     if (confirmBtn) confirmBtn.textContent = "Confirm & assign selected";
 
     previewEl.innerHTML =
+      '<div id="load-preview-grid" class="load-preview-grid"></div>' +
       '<div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.6rem">' +
       '<p class="panel-sub" style="margin:0;flex:1"><strong>Add another load</strong> — this faculty already has a schedule. Check the extra offering(s) to assign.</p>' +
       '<label style="display:flex;align-items:center;gap:0.4rem;font-size:0.88rem;margin:0">' +
@@ -1412,6 +2085,7 @@
 
     renderOfferingsTableFiltered(preview, "");
     updateLoadSelectionTotals(preview);
+    renderLoadPreviewGrid(preview);
 
     const filterInput = document.getElementById("offerings-subject-filter");
     if (filterInput) {
@@ -1420,6 +2094,7 @@
         pendingSelectedOfferingKeys = selectedOfferingKeysFromPreview();
         renderOfferingsTableFiltered(pendingLoadPreviewData, offeringsSubjectFilter);
         updateLoadSelectionTotals(pendingLoadPreviewData);
+        renderLoadPreviewGrid(pendingLoadPreviewData);
       });
     }
   }
@@ -1456,6 +2131,7 @@
       ) {
         pendingSelectedOfferingKeys = selectedOfferingKeysFromPreview();
         updateLoadSelectionTotals(pendingLoadPreviewData);
+        renderLoadPreviewGrid(pendingLoadPreviewData);
       }
     });
   }

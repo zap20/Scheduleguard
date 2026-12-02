@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/Blocking.php';
+require_once __DIR__ . '/Term.php';
 
 const ENROLLMENT_EVAL_PENDING = 'Pending';
 const ENROLLMENT_EVAL_APPROVED = 'Approved';
@@ -68,6 +69,8 @@ function mapStudentEvaluationRow(array $row): array
             ? (string) $row['enrollmentEvalAt']
             : null,
         'enrollmentEvalNotes' => (string) ($row['enrollmentEvalNotes'] ?? ''),
+        'meetingCount' => (int) ($row['meetingCount'] ?? 0),
+        'hasSchedule' => (int) ($row['meetingCount'] ?? 0) > 0,
     ];
 }
 
@@ -92,16 +95,29 @@ function fetchStudentEvaluationQueue(
     ?string $studentType = null,
     ?string $evalStatus = null
 ): array {
+    $term = currentTermWindow();
     $sql = 'SELECT u.uid, u.firstName, u.lastName, u.email, u.schoolId, u.departmentId,
                    u.yearLevel, u.studentType, u.status, u.role,
                    u.enrollmentEvalStatus, u.enrollmentEvalBy, u.enrollmentEvalAt, u.enrollmentEvalNotes,
-                   e.firstName AS evalFirstName, e.lastName AS evalLastName
+                   e.firstName AS evalFirstName, e.lastName AS evalLastName,
+                   (
+                       SELECT COUNT(*) FROM enrollment en
+                       INNER JOIN schedule s ON s.uid = en.scheduleId
+                       WHERE en.studentId = u.uid
+                         AND LOWER(en.status) IN (\'assigned\', \'distributed\')
+                         AND s.academicYear = :enrollYear
+                         AND s.semester = :enrollSemester
+                   ) AS meetingCount
             FROM userProfile u
             LEFT JOIN `user` e ON e.uid = u.enrollmentEvalBy
             WHERE u.role = \'Student\'
               AND u.status = \'Active\'
               AND u.departmentId = :departmentId';
-    $params = [':departmentId' => $departmentId];
+    $params = [
+        ':departmentId' => $departmentId,
+        ':enrollYear' => (int) $term['academicYear'],
+        ':enrollSemester' => (string) $term['semester'],
+    ];
 
     if ($yearLevel !== null && $yearLevel !== '') {
         $sql .= ' AND u.yearLevel = :yearLevel';

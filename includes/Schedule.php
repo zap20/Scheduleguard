@@ -29,6 +29,10 @@ const SCHEDULE_DAYS = [
     'Sunday',
 ];
 
+/** School operating window for meetings (7:00 AM–9:00 PM). */
+const SCHEDULE_DAY_START_MINUTES = 7 * 60;
+const SCHEDULE_DAY_END_MINUTES = 21 * 60;
+
 /**
  * Load credit for a subject from lecture + lab hours.
  */
@@ -140,13 +144,15 @@ function mapScheduleRow(array $row): array
         'facultyName' => $facultyName,
         'instructor' => $facultyName,
         'facultyEmail' => (string) ($row['facultyEmail'] ?? ''),
-        'roomId' => (string) $row['roomId'],
-        'roomName' => (string) $row['roomName'],
-        'roomBuilding' => (string) $row['roomBuilding'],
-        'roomLabel' => formatRoomDisplayLabel(
-            isset($row['roomBuilding']) ? (string) $row['roomBuilding'] : null,
-            isset($row['roomName']) ? (string) $row['roomName'] : null
-        ),
+        'roomId' => (string) ($row['roomId'] ?? ''),
+        'roomName' => (string) ($row['roomName'] ?? ''),
+        'roomBuilding' => (string) ($row['roomBuilding'] ?? ''),
+        'roomLabel' => trim((string) ($row['roomId'] ?? '')) === ''
+            ? ''
+            : formatRoomDisplayLabel(
+                isset($row['roomBuilding']) ? (string) $row['roomBuilding'] : null,
+                isset($row['roomName']) ? (string) $row['roomName'] : null
+            ),
         'departmentId' => (string) $row['departmentId'],
         'departmentName' => (string) $row['departmentName'],
         'createdBy' => (string) $row['createdBy'],
@@ -219,7 +225,7 @@ function scheduleSelectSql(): string
             FROM schedule s
             INNER JOIN subject sub ON sub.uid = s.subjectId
             LEFT JOIN `user` f ON f.uid = s.facultyId
-            INNER JOIN room r ON r.uid = s.roomId
+            LEFT JOIN room r ON r.uid = s.roomId
             INNER JOIN department d ON d.uid = s.departmentId';
 }
 
@@ -455,24 +461,26 @@ function fetchDeanFacultySchedules(
  * Existing term meetings used as hard reservations for the optimizer
  * (room + assigned faculty must not double-book).
  *
+ * Includes draft rows so AI block generation respects rooms already booked
+ * by other blocks. Room occupancy is campus-wide (not filtered by department).
+ *
  * @return list<array{facultyId:string,roomId:string,subjectId:string,day:string,startTime:string,endTime:string}>
  */
 function fetchTermScheduleReservations(?string $departmentId = null): array
 {
+    unset($departmentId);
     $term = currentTermWindow();
-    $sql = 'SELECT s.facultyId, s.roomId, s.subjectId, s.day, s.startTime, s.endTime
+    $sql = 'SELECT s.facultyId, s.roomId, s.subjectId, s.day, s.startTime, s.endTime,
+                   sub.code AS subjectCode
             FROM schedule s
+            LEFT JOIN subject sub ON sub.uid = s.subjectId
             WHERE s.academicYear = :academicYear
               AND s.semester = :semester
-              AND LOWER(s.status) IN (\'confirmed\', \'conflict\')';
+              AND LOWER(s.status) IN (\'draft\', \'confirmed\', \'conflict\')';
     $params = [
         ':academicYear' => $term['academicYear'],
         ':semester' => $term['semester'],
     ];
-    if ($departmentId !== null && $departmentId !== '') {
-        $sql .= ' AND s.departmentId = :departmentId';
-        $params[':departmentId'] = $departmentId;
-    }
 
     $stmt = db()->prepare($sql);
     $stmt->execute($params);
@@ -488,6 +496,8 @@ function fetchTermScheduleReservations(?string $departmentId = null): array
             'facultyId' => $row['facultyId'] !== null ? (string) $row['facultyId'] : '',
             'roomId' => (string) $row['roomId'],
             'subjectId' => (string) $row['subjectId'],
+            'subjectCode' => strtoupper(trim((string) ($row['subjectCode'] ?? ''))),
+            'code' => strtoupper(trim((string) ($row['subjectCode'] ?? ''))),
             'day' => (string) $row['day'],
             'startTime' => $start,
             'endTime' => $end,
@@ -527,6 +537,20 @@ function normalizeScheduleTime(string $time): ?string
     return sprintf('%02d:%02d:%02d', $hour, $minute, $second);
 }
 
+function assertScheduleWithinOperatingHours(string $startTime, string $endTime): void
+{
+    $startParts = explode(':', $startTime);
+    $endParts = explode(':', $endTime);
+    $startMin = ((int) ($startParts[0] ?? 0)) * 60 + ((int) ($startParts[1] ?? 0));
+    $endMin = ((int) ($endParts[0] ?? 0)) * 60 + ((int) ($endParts[1] ?? 0));
+
+    if ($startMin < SCHEDULE_DAY_START_MINUTES || $endMin > SCHEDULE_DAY_END_MINUTES) {
+        throw new InvalidArgumentException(
+            'Meeting must fall between 7:00 AM and 9:00 PM (Mon–Sun).'
+        );
+    }
+}
+
 /**
  * Validate payload fields shared by create/import/update.
  *
@@ -562,7 +586,6 @@ function validateScheduleInput(array $input): array
     $missing = [];
     foreach (
         [
-            'roomId' => $roomId,
             'departmentId' => $departmentId,
             'day' => $dayRaw,
             'startTime' => $startRaw,
@@ -594,11 +617,11 @@ function validateScheduleInput(array $input): array
     if ($startTime >= $endTime) {
         throw new InvalidArgumentException('endTime must be after startTime.');
     }
+    assertScheduleWithinOperatingHours($startTime, $endTime);
 
     if ($facultyId !== null) {
         assertFacultyExists($facultyId);
     }
-    assertRoomExists($roomId);
     assertDepartmentExistsForSchedule($departmentId);
 
     if ($subjectId !== '') {
@@ -620,9 +643,18 @@ function validateScheduleInput(array $input): array
         );
     }
 
+    if (subjectRequiresRoom($subject)) {
+        if ($roomId === '') {
+            throw new InvalidArgumentException('Missing required fields: roomId.');
+        }
+        assertRoomExists($roomId);
+    } else {
+        $roomId = '';
+    }
+
     return [
         'facultyId' => $facultyId,
-        'roomId' => $roomId,
+        'roomId' => $roomId !== '' ? $roomId : null,
         'departmentId' => $departmentId,
         'subjectId' => (string) $subject['uid'],
         'day' => $day,
@@ -705,7 +737,10 @@ function assertRoomAvailableAt(
 ): void {
     $roomId = trim($roomId);
     if ($roomId === '') {
-        throw new InvalidArgumentException('roomId is required.');
+        return;
+    }
+    if (roomIdAllowsScheduleOverlap($roomId)) {
+        return;
     }
 
     $start = normalizeScheduleTime($startTime);
@@ -729,6 +764,7 @@ function assertRoomAvailableAt(
             WHERE s.roomId = :roomId
               AND s.academicYear = :academicYear
               AND s.semester = :semester
+              AND LOWER(s.status) IN (\'draft\', \'confirmed\', \'conflict\')
               AND LOWER(s.day) = LOWER(:day)
               AND s.startTime < :endTime
               AND s.endTime > :startTime';
@@ -985,7 +1021,7 @@ function createDraftSchedule(array $data, string $createdBy): array
     $stmt->execute([
         ':uid' => $uid,
         ':facultyId' => normalizeAssignmentFacultyId($data['facultyId'] ?? null),
-        ':roomId' => $data['roomId'],
+        ':roomId' => trim((string) ($data['roomId'] ?? '')) !== '' ? $data['roomId'] : null,
         ':departmentId' => $data['departmentId'],
         ':createdBy' => $createdBy,
         ':subjectId' => $data['subjectId'],
@@ -1053,7 +1089,7 @@ function updateScheduleFields(string $scheduleId, array $data): array
     );
     $stmt->execute([
         ':facultyId' => normalizeAssignmentFacultyId($data['facultyId'] ?? null),
-        ':roomId' => $data['roomId'],
+        ':roomId' => trim((string) ($data['roomId'] ?? '')) !== '' ? $data['roomId'] : null,
         ':departmentId' => $data['departmentId'],
         ':subjectId' => $data['subjectId'],
         ':day' => $data['day'],
@@ -1124,7 +1160,9 @@ function findScheduleConflicts(string $scheduleId): array
         $mapped = mapScheduleRow($row);
         $types = [];
         if ($mapped['roomId'] === $schedule['roomId']) {
-            $types[] = 'room';
+            if (!roomIdAllowsScheduleOverlap((string) $schedule['roomId'])) {
+                $types[] = 'room';
+            }
         }
         if (
             $facultyId !== ''
@@ -1133,11 +1171,41 @@ function findScheduleConflicts(string $scheduleId): array
         ) {
             $types[] = 'faculty';
         }
+        if ($types === []) {
+            continue;
+        }
         $mapped['conflictTypes'] = $types;
         $conflicts[] = $mapped;
     }
 
     return $conflicts;
+}
+
+/**
+ * Conflicts that still need Dean action (excludes shared-venue room-only overlaps).
+ *
+ * @return list<array<string,mixed>>
+ */
+function fetchActionableScheduleConflicts(
+    ?string $departmentId = null,
+    ?int $academicYear = null,
+    ?string $semester = null
+): array {
+    $term = currentTermWindow();
+    $rows = fetchSchedules(
+        'conflict',
+        $departmentId,
+        $academicYear ?? (int) $term['academicYear'],
+        $semester ?? (string) $term['semester']
+    );
+    $actionable = [];
+    foreach ($rows as $row) {
+        if (findScheduleConflicts((string) $row['uid']) !== []) {
+            $actionable[] = $row;
+        }
+    }
+
+    return $actionable;
 }
 
 /**

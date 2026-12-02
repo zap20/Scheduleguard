@@ -34,6 +34,14 @@ function mapSubjectRow(array $row): array
     $lectureHours = (float) ($row['lectureHours'] ?? 0);
     $labHours = (float) ($row['labHours'] ?? 0);
     $labSessionCount = max(1, (int) ($row['labSessionCount'] ?? 1));
+    $gymOnly = subjectFlagEnabled($row['gymOnly'] ?? 0, false);
+    $requiresRoom = subjectFlagEnabled($row['requiresRoom'] ?? 1, true);
+    if ($gymOnly) {
+        $requiresRoom = true;
+    }
+    if (!$requiresRoom) {
+        $gymOnly = false;
+    }
 
     $servingDepartmentId = $row['servingDepartmentId'] ?? null;
     if ($servingDepartmentId !== null && $servingDepartmentId !== '') {
@@ -53,15 +61,22 @@ function mapSubjectRow(array $row): array
         'yearLevel' => (string) $row['yearLevel'],
         'semester' => (string) $row['semester'],
         'curriculumYear' => (int) ($row['curriculumYear'] ?? 0),
+        'curriculumId' => isset($row['curriculumId']) && $row['curriculumId'] !== null && $row['curriculumId'] !== ''
+            ? (string) $row['curriculumId']
+            : null,
+        'curriculumMajorName' => (string) ($row['curriculumMajorName'] ?? ''),
+        'curriculumIsActive' => (int) ($row['curriculumIsActive'] ?? 0) === 1,
         'subjectType' => $subjectType,
         'units' => (float) $row['units'],
         'lectureHours' => $lectureHours,
         'labHours' => $labHours,
         'labSessionCount' => $labSessionCount,
         'preferredRoomType' => $preferred,
+        'gymOnly' => $gymOnly,
+        'requiresRoom' => $requiresRoom,
         'status' => (string) $row['status'],
         'createdAt' => (string) $row['createdAt'],
-        'sessionSummary' => subjectSessionSummary($lectureHours, $labHours),
+        'sessionSummary' => subjectSessionSummary($lectureHours, $labHours, $gymOnly, $requiresRoom),
     ];
 }
 
@@ -69,14 +84,23 @@ function mapSubjectRow(array $row): array
  * Human-readable lec/lab breakdown for tables.
  * Lab hours are stored as totals; schedule generation may split a lab into 2 days.
  */
-function subjectSessionSummary(float $lectureHours, float $labHours): string
-{
+function subjectSessionSummary(
+    float $lectureHours,
+    float $labHours,
+    bool $gymOnly = false,
+    bool $requiresRoom = true
+): string {
     $parts = [];
     if ($lectureHours > 0) {
         $parts[] = 'Lec ' . formatSubjectHours($lectureHours);
     }
     if ($labHours > 0) {
         $parts[] = 'Lab ' . formatSubjectHours($labHours);
+    }
+    if (!$requiresRoom) {
+        $parts[] = 'No room';
+    } elseif ($gymOnly) {
+        $parts[] = 'Gym';
     }
     return $parts === [] ? '—' : implode(' · ', $parts);
 }
@@ -95,8 +119,56 @@ function formatSubjectHours(float $hours): string
     return $m . 'm';
 }
 
+function subjectFlagEnabled(mixed $value, bool $default = false): bool
+{
+    if ($value === null || $value === '') {
+        return $default;
+    }
+    if (is_bool($value)) {
+        return $value;
+    }
+    if (is_int($value) || is_float($value)) {
+        return ((int) $value) === 1;
+    }
+    $v = strtolower(trim((string) $value));
+    if (in_array($v, ['1', 'true', 'yes', 'on'], true)) {
+        return true;
+    }
+    if (in_array($v, ['0', 'false', 'no', 'off'], true)) {
+        return false;
+    }
+
+    return $default;
+}
+
+function subjectIsGymOnly(array $subject): bool
+{
+    return subjectFlagEnabled($subject['gymOnly'] ?? false, false);
+}
+
+function subjectRequiresRoom(array $subject): bool
+{
+    if (subjectIsGymOnly($subject)) {
+        return true;
+    }
+
+    return subjectFlagEnabled($subject['requiresRoom'] ?? true, true);
+}
+
 function subjectSelectSql(): string
 {
+    require_once __DIR__ . '/Curriculum.php';
+    $hasCurriculum = curriculumTableExists() && subjectHasCurriculumIdColumn();
+    $curriculumIdSql = $hasCurriculum ? 's.curriculumId' : 'NULL';
+    $curriculumJoin = $hasCurriculum
+        ? 'LEFT JOIN curriculum c ON c.uid = s.curriculumId'
+        : '';
+    $curriculumMetaSql = $hasCurriculum
+        ? 'c.majorName AS curriculumMajorName,
+                COALESCE(c.isActive, 0) AS curriculumIsActive,'
+        : 'NULL AS curriculumMajorName,
+                0 AS curriculumIsActive,';
+
     return 'SELECT
                 s.uid,
                 s.departmentId,
@@ -106,18 +178,23 @@ function subjectSelectSql(): string
                 s.yearLevel,
                 s.semester,
                 s.curriculumYear,
+                ' . $curriculumIdSql . ' AS curriculumId,
+                ' . $curriculumMetaSql . '
                 s.subjectType,
                 s.units,
                 s.lectureHours,
                 s.labHours,
                 s.labSessionCount,
                 s.preferredRoomType,
+                s.gymOnly,
+                s.requiresRoom,
                 s.status,
                 s.createdAt,
                 d.name AS departmentName,
                 sd.name AS servingDepartmentName
             FROM subject s
             INNER JOIN department d ON d.uid = s.departmentId
+            ' . $curriculumJoin . '
             LEFT JOIN department sd ON sd.uid = s.servingDepartmentId';
 }
 
@@ -127,6 +204,145 @@ function fetchSubjectById(string $subjectId): ?array
     $stmt->execute([':uid' => $subjectId]);
     $row = $stmt->fetch();
     return $row ? mapSubjectRow($row) : null;
+}
+
+/**
+ * Collapse duplicate catalog rows that share the same owner department + code
+ * (e.g. BSIT and BSIT-BA both listing GE 114). Keeps the active/newest copy.
+ *
+ * @param list<array<string,mixed>> $subjects
+ * @return list<array<string,mixed>>
+ */
+function dedupeSubjectsByCode(array $subjects): array
+{
+    $best = [];
+    $order = [];
+
+    foreach ($subjects as $row) {
+        $dept = (string) ($row['departmentId'] ?? '');
+        $code = strtoupper(trim((string) ($row['code'] ?? '')));
+        if ($code === '') {
+            $order[] = '__empty__' . count($order);
+            $best[end($order)] = $row;
+            continue;
+        }
+
+        $key = $dept . '|' . $code;
+        if (!isset($best[$key])) {
+            $best[$key] = $row;
+            $order[] = $key;
+            continue;
+        }
+
+        $existing = $best[$key];
+        $existingRank = subjectCatalogRank($existing);
+        $newRank = subjectCatalogRank($row);
+        if ($newRank > $existingRank) {
+            $best[$key] = $row;
+            continue;
+        }
+        if ($newRank === $existingRank) {
+            $existingAt = (string) ($existing['createdAt'] ?? '');
+            $newAt = (string) ($row['createdAt'] ?? '');
+            if ($newAt > $existingAt) {
+                $best[$key] = $row;
+            }
+        }
+    }
+
+    $deduped = [];
+    foreach ($order as $key) {
+        if (isset($best[$key])) {
+            $deduped[] = $best[$key];
+        }
+    }
+    return $deduped;
+}
+
+/**
+ * @param array<string,mixed> $row
+ */
+function subjectCatalogRank(array $row): int
+{
+    $rank = (int) ($row['curriculumYear'] ?? 0);
+    if (!empty($row['curriculumIsActive'])) {
+        $rank += 100000;
+    }
+    return $rank;
+}
+
+/**
+ * One row per owner-department + code for schedule generation.
+ * Merges gym-only / no-room flags from every BSIT / BSIT-BA copy of that code.
+ *
+ * @param list<array<string,mixed>> $subjects
+ * @return list<array<string,mixed>>
+ */
+function dedupeSubjectsForScheduling(array $subjects): array
+{
+    $grouped = [];
+    $order = [];
+    foreach ($subjects as $row) {
+        $code = strtoupper(trim((string) ($row['code'] ?? '')));
+        if ($code === '') {
+            $order[] = '__empty__' . count($order);
+            $grouped[end($order)] = [$row];
+            continue;
+        }
+        $key = $code;
+        if (!isset($grouped[$key])) {
+            $grouped[$key] = [];
+            $order[] = $key;
+        }
+        $grouped[$key][] = $row;
+    }
+
+    $out = [];
+    foreach ($order as $key) {
+        $copies = $grouped[$key] ?? [];
+        if ($copies === []) {
+            continue;
+        }
+        usort($copies, static function (array $a, array $b): int {
+            return subjectSchedulingRank($b) <=> subjectSchedulingRank($a);
+        });
+        $best = $copies[0];
+        foreach ($copies as $copy) {
+            if (subjectIsGymOnly($copy)) {
+                $best['gymOnly'] = true;
+                $best['requiresRoom'] = true;
+            }
+            if (!subjectRequiresRoom($copy) && empty($best['gymOnly'])) {
+                $best['requiresRoom'] = false;
+                $best['gymOnly'] = false;
+            }
+        }
+        $best['sessionSummary'] = subjectSessionSummary(
+            (float) ($best['lectureHours'] ?? 0),
+            (float) ($best['labHours'] ?? 0),
+            subjectIsGymOnly($best),
+            subjectRequiresRoom($best)
+        );
+        $out[] = $best;
+    }
+
+    return $out;
+}
+
+function subjectSchedulingRank(array $row): int
+{
+    $rank = subjectCatalogRank($row);
+    if (trim((string) ($row['title'] ?? '')) !== '') {
+        $rank += 50;
+    }
+    if (subjectIsGymOnly($row)) {
+        $rank += 20;
+    }
+    if (!subjectRequiresRoom($row)) {
+        $rank += 10;
+    }
+
+    return $rank;
 }
 
 /**
@@ -144,7 +360,8 @@ function fetchSubjects(
     ?int $curriculumYear = null,
     ?string $subjectType = null,
     bool $forScheduling = false,
-    ?string $servingDepartmentId = null
+    ?string $servingDepartmentId = null,
+    ?string $curriculumId = null
 ): array {
     $sql = subjectSelectSql() . ' WHERE 1 = 1';
     $params = [];
@@ -184,7 +401,10 @@ function fetchSubjects(
         $sql .= ' AND s.semester = :semester';
         $params[':semester'] = $semester;
     }
-    if ($curriculumYear !== null) {
+    if ($curriculumId !== null && $curriculumId !== '' && subjectHasCurriculumIdColumn()) {
+        $sql .= ' AND s.curriculumId = :curriculumId';
+        $params[':curriculumId'] = $curriculumId;
+    } elseif ($curriculumYear !== null) {
         $sql .= ' AND s.curriculumYear = :curriculumYear';
         $params[':curriculumYear'] = $curriculumYear;
     }
@@ -211,15 +431,64 @@ function fetchSubjects(
 
     $stmt = db()->prepare($sql);
     $stmt->execute($params);
-    return array_map('mapSubjectRow', $stmt->fetchAll());
+    $rows = array_map('mapSubjectRow', $stmt->fetchAll());
+    if ($forScheduling) {
+        return dedupeSubjectsForScheduling($rows);
+    }
+
+    return $rows;
+}
+
+/**
+ * Catalog hours → meeting length. 30 / 60 / 90 / 120 / 150 / 180+ are all valid.
+ */
+function subjectDurationMinutes(float $hours): int
+{
+    if ($hours <= 0) {
+        return 0;
+    }
+    $raw = (int) round($hours * 60);
+    $rounded = (int) (round($raw / 30) * 30);
+
+    return max(30, $rounded);
+}
+
+/**
+ * Prefer two same-length meetings on different days when the block is 3h+.
+ * Shorter work stays one meeting (60, 90, 120). Optimizer may collapse back
+ * to one long block if a split will not fit.
+ *
+ * @return array{count:int,parts:list<int>,full:int}
+ */
+function subjectMeetingPlan(float $hours, int $forcedSplits = 1): array
+{
+    $full = subjectDurationMinutes($hours);
+    if ($full <= 0) {
+        $full = 90;
+    }
+    $split = $forcedSplits >= 2 || $full >= 180 ? 2 : 1;
+    if ($split === 1) {
+        return ['count' => 1, 'parts' => [$full], 'full' => $full];
+    }
+
+    $first = (int) (round(($full / 2) / 30) * 30);
+    $first = max(30, $first);
+    $second = $full - $first;
+    if ($second < 30) {
+        $first = (int) floor($full / 2 / 30) * 30;
+        $first = max(30, $first);
+        $second = max(30, $full - $first);
+    }
+
+    return ['count' => 2, 'parts' => [$first, $second], 'full' => $full];
 }
 
 /**
  * Expand a subject into lecture/lab schedule sessions (for the optimizer).
  *
- * Lab hours are stored as a total on the subject. At schedule generation the lab
- * is split into 2 equal day-sessions so placement can follow availability
- * (e.g. 3h lab → 2×1.5h, 6h lab → 2×3h).
+ * Duration follows catalog lectureHours / labHours (30/60/90/120+ minutes).
+ * Prefer split days for 3h+ (e.g. 90+90). Lecture → MST, lab → computer labs,
+ * gym-only → GYM. requiresRoom=false (OJT) still gets a time block with no room.
  *
  * @param array<string,mixed> $subject
  * @return list<array<string,mixed>>
@@ -232,70 +501,146 @@ function expandSubjectIntoSessions(array $subject): array
     $code = (string) ($subject['code'] ?? '');
     $title = (string) ($subject['title'] ?? '');
     $units = isset($subject['units']) ? (float) $subject['units'] : null;
+    $gymOnly = subjectIsGymOnly($subject);
+    $requiresRoom = subjectRequiresRoom($subject);
+    $venue = 'LECTURE';
+    if (!$requiresRoom) {
+        $venue = 'NONE';
+    } elseif ($gymOnly) {
+        $venue = 'GYM';
+    }
 
-    $sessions = [];
+    $makeSession = static function (
+        string $uidSuffix,
+        string $sessionTitle,
+        string $kind,
+        string $preferred,
+        int $durationMinutes,
+        int $sessionIndex,
+        int $sessionCount,
+        int $collapseDurationMinutes = 0
+    ) use ($realId, $code, $units, $lectureHours, $labHours, $requiresRoom): array {
+        $durationMinutes = max(30, $durationMinutes);
+        $collapse = $collapseDurationMinutes > $durationMinutes
+            ? $collapseDurationMinutes
+            : $durationMinutes;
 
-    // Legacy fallback: no lec/lab hours → one session from preferredRoomType (90 min).
+        return [
+            'uid' => $realId . $uidSuffix,
+            'subjectId' => $realId,
+            'code' => $code,
+            'title' => $sessionTitle,
+            'units' => $units,
+            'lectureHours' => $lectureHours,
+            'labHours' => $labHours,
+            'preferredRoomType' => $preferred,
+            'requiresRoom' => $requiresRoom,
+            'durationMinutes' => $durationMinutes,
+            'collapseDurationMinutes' => $collapse,
+            'allowCollapse' => $sessionCount >= 2 && $collapse > $durationMinutes,
+            'sessionKind' => $kind,
+            'sessionIndex' => $sessionIndex,
+            'sessionCount' => $sessionCount,
+        ];
+    };
+
+    $appendPlan = static function (
+        array $plan,
+        string $kind,
+        string $preferred,
+        string $suffixBase,
+        string $labelBase
+    ) use ($makeSession): array {
+        $out = [];
+        $count = (int) $plan['count'];
+        $parts = $plan['parts'];
+        $full = (int) $plan['full'];
+        for ($i = 1; $i <= $count; $i++) {
+            $part = (int) ($parts[$i - 1] ?? $full);
+            if ($count === 1) {
+                $suffix = $suffixBase;
+                $label = $labelBase;
+            } else {
+                $suffix = $suffixBase . $i;
+                $label = $labelBase . ' ' . $i . '/' . $count;
+            }
+            $out[] = $makeSession(
+                $suffix,
+                $label,
+                $kind,
+                $preferred,
+                $part,
+                $i,
+                $count,
+                $full
+            );
+        }
+
+        return $out;
+    };
+
+    if (!$requiresRoom) {
+        $hours = $lectureHours + $labHours;
+        if ($hours <= 0) {
+            $hours = 1.5;
+        }
+        $plan = subjectMeetingPlan($hours, 1);
+        $plan['count'] = 1;
+        $plan['parts'] = [$plan['full']];
+
+        return $appendPlan($plan, 'NONE', 'NONE', '#OFFSITE', $title);
+    }
+
+    if ($venue === 'GYM') {
+        $hours = $lectureHours + $labHours;
+        if ($hours <= 0) {
+            $hours = 1.5;
+        }
+
+        return $appendPlan(
+            subjectMeetingPlan($hours),
+            'GYM',
+            'GYM',
+            '#GYM',
+            $title
+        );
+    }
+
     if ($lectureHours <= 0 && $labHours <= 0) {
         $preferred = strtoupper((string) ($subject['preferredRoomType'] ?? 'LECTURE'));
         if ($preferred !== 'LAB' && $preferred !== 'LECTURE') {
             $preferred = 'LECTURE';
         }
-        $sessions[] = [
-            'uid' => $realId . '#MAIN',
-            'subjectId' => $realId,
-            'code' => $code,
-            'title' => $title,
-            'units' => $units,
-            'lectureHours' => $lectureHours,
-            'labHours' => $labHours,
-            'preferredRoomType' => $preferred,
-            'durationMinutes' => 90,
-            'sessionKind' => $preferred === 'LAB' ? 'LAB' : 'LECTURE',
-            'sessionIndex' => 1,
-            'sessionCount' => 1,
-        ];
-        return $sessions;
+        $kind = $preferred === 'LAB' ? 'LAB' : 'LECTURE';
+
+        return [$makeSession('#MAIN', $title, $kind, $preferred, 90, 1, 1, 90)];
     }
 
+    $sessions = [];
     if ($lectureHours > 0) {
-        $sessions[] = [
-            'uid' => $realId . '#LEC',
-            'subjectId' => $realId,
-            'code' => $code,
-            'title' => $title . ' (Lecture)',
-            'units' => $units,
-            'lectureHours' => $lectureHours,
-            'labHours' => $labHours,
-            'preferredRoomType' => 'LECTURE',
-            'durationMinutes' => max(30, (int) round($lectureHours * 60)),
-            'sessionKind' => 'LECTURE',
-            'sessionIndex' => 1,
-            'sessionCount' => 1,
-        ];
+        $sessions = array_merge(
+            $sessions,
+            $appendPlan(
+                subjectMeetingPlan($lectureHours),
+                'LECTURE',
+                'LECTURE',
+                '#LEC',
+                $title . ' (Lecture)'
+            )
+        );
     }
-
     if ($labHours > 0) {
-        // Always ÷2 at schedule creation; slots land wherever availability allows.
-        $labSessionCount = 2;
-        $perHours = $labHours / $labSessionCount;
-        $durationMinutes = max(30, (int) round($perHours * 60));
-        for ($i = 1; $i <= $labSessionCount; $i++) {
-            $sessions[] = [
-                'uid' => $realId . '#LAB' . $i,
-                'subjectId' => $realId,
-                'code' => $code,
-                'title' => $title . ' (Lab ' . $i . '/2)',
-                'units' => $units,
-                'lectureHours' => $lectureHours,
-                'labHours' => $labHours,
-                'preferredRoomType' => 'LAB',
-                'durationMinutes' => $durationMinutes,
-                'sessionKind' => 'LAB',
-                'sessionIndex' => $i,
-                'sessionCount' => 2,
-            ];
-        }
+        $storedSplit = max(1, (int) ($subject['labSessionCount'] ?? 1));
+        $sessions = array_merge(
+            $sessions,
+            $appendPlan(
+                subjectMeetingPlan($labHours, $storedSplit),
+                'LAB',
+                'LAB',
+                '#LAB',
+                $title . ' (Lab)'
+            )
+        );
     }
 
     return $sessions;
@@ -319,6 +664,23 @@ function validateSubjectInput(array $input, bool $requireAll = true): array
     $curriculumYear = $curriculumYearRaw === null || $curriculumYearRaw === ''
         ? (int) date('Y')
         : (int) $curriculumYearRaw;
+    $curriculumId = trim((string) ($input['curriculumId'] ?? ''));
+
+    if ($curriculumId !== '') {
+        require_once __DIR__ . '/Curriculum.php';
+        if (!curriculumTableExists()) {
+            throw new InvalidArgumentException('Curriculum tracks are not available yet.');
+        }
+        $curriculum = fetchCurriculumById($curriculumId);
+        if ($curriculum === null) {
+            throw new InvalidArgumentException('curriculumId not found.');
+        }
+        if ($departmentId !== '' && $departmentId !== $curriculum['departmentId']) {
+            throw new InvalidArgumentException('curriculumId does not belong to the selected department.');
+        }
+        $departmentId = $departmentId !== '' ? $departmentId : $curriculum['departmentId'];
+        $curriculumYear = (int) $curriculum['curriculumYear'];
+    }
 
     $subjectType = strtoupper(trim((string) ($input['subjectType'] ?? 'MAJOR')));
     if ($subjectType === '') {
@@ -402,6 +764,20 @@ function validateSubjectInput(array $input, bool $requireAll = true): array
         $preferredRoomType = $labHours > 0 && $lectureHours <= 0 ? 'LAB' : 'LECTURE';
     }
 
+    $gymOnly = array_key_exists('gymOnly', $input)
+        ? subjectFlagEnabled($input['gymOnly'], false)
+        : false;
+    $requiresRoom = array_key_exists('requiresRoom', $input)
+        ? subjectFlagEnabled($input['requiresRoom'], true)
+        : true;
+    if ($gymOnly) {
+        $requiresRoom = true;
+        $preferredRoomType = 'LECTURE';
+    }
+    if (!$requiresRoom) {
+        $gymOnly = false;
+    }
+
     if ($departmentId !== '') {
         $stmt = db()->prepare('SELECT uid FROM department WHERE uid = :uid LIMIT 1');
         $stmt->execute([':uid' => $departmentId]);
@@ -434,12 +810,15 @@ function validateSubjectInput(array $input, bool $requireAll = true): array
         'yearLevel' => $yearLevel,
         'semester' => $semester,
         'curriculumYear' => $curriculumYear,
+        'curriculumId' => $curriculumId !== '' ? $curriculumId : null,
         'subjectType' => $subjectType,
         'units' => $units,
         'lectureHours' => round($lectureHours, 2),
         'labHours' => round($labHours, 2),
         'labSessionCount' => $labSessionCount,
         'preferredRoomType' => $preferredRoomType,
+        'gymOnly' => $gymOnly,
+        'requiresRoom' => $requiresRoom,
         'departmentCreated' => $departmentCreated,
     ];
 }
@@ -448,17 +827,28 @@ function assertSubjectCodeAvailable(
     string $departmentId,
     string $code,
     int $curriculumYear,
-    ?string $excludeUid = null
+    ?string $excludeUid = null,
+    ?string $curriculumId = null
 ): void {
-    $sql = 'SELECT uid FROM subject
-            WHERE departmentId = :departmentId
-              AND UPPER(code) = :code
-              AND curriculumYear = :curriculumYear';
-    $params = [
-        ':departmentId' => $departmentId,
-        ':code' => strtoupper($code),
-        ':curriculumYear' => $curriculumYear,
-    ];
+    if ($curriculumId !== null && $curriculumId !== '') {
+        $sql = 'SELECT uid FROM subject
+                WHERE curriculumId = :curriculumId
+                  AND UPPER(code) = :code';
+        $params = [
+            ':curriculumId' => $curriculumId,
+            ':code' => strtoupper($code),
+        ];
+    } else {
+        $sql = 'SELECT uid FROM subject
+                WHERE departmentId = :departmentId
+                  AND UPPER(code) = :code
+                  AND curriculumYear = :curriculumYear';
+        $params = [
+            ':departmentId' => $departmentId,
+            ':code' => strtoupper($code),
+            ':curriculumYear' => $curriculumYear,
+        ];
+    }
     if ($excludeUid) {
         $sql .= ' AND uid <> :uid';
         $params[':uid'] = $excludeUid;
@@ -468,7 +858,7 @@ function assertSubjectCodeAvailable(
     $stmt->execute($params);
     if ($stmt->fetchColumn()) {
         throw new InvalidArgumentException(
-            'A subject with this code already exists in the department for that curriculum year.'
+            'A subject with this code already exists in this curriculum.'
         );
     }
 }
@@ -480,18 +870,24 @@ function assertSubjectCodeAvailable(
 function createSubject(array $input): array
 {
     $data = validateSubjectInput($input, true);
-    assertSubjectCodeAvailable($data['departmentId'], $data['code'], $data['curriculumYear']);
+    assertSubjectCodeAvailable(
+        $data['departmentId'],
+        $data['code'],
+        $data['curriculumYear'],
+        null,
+        $data['curriculumId']
+    );
 
     $uid = generateUid();
     $stmt = db()->prepare(
         'INSERT INTO subject
             (uid, departmentId, servingDepartmentId, code, title, yearLevel, semester,
-             curriculumYear, subjectType, units, lectureHours, labHours, labSessionCount,
-             preferredRoomType, status, createdAt)
+             curriculumYear, curriculumId, subjectType, units, lectureHours, labHours, labSessionCount,
+             preferredRoomType, gymOnly, requiresRoom, status, createdAt)
          VALUES
             (:uid, :departmentId, :servingDepartmentId, :code, :title, :yearLevel, :semester,
-             :curriculumYear, :subjectType, :units, :lectureHours, :labHours, :labSessionCount,
-             :preferredRoomType, :status, NOW())'
+             :curriculumYear, :curriculumId, :subjectType, :units, :lectureHours, :labHours, :labSessionCount,
+             :preferredRoomType, :gymOnly, :requiresRoom, :status, NOW())'
     );
     $stmt->execute([
         ':uid' => $uid,
@@ -502,12 +898,15 @@ function createSubject(array $input): array
         ':yearLevel' => $data['yearLevel'],
         ':semester' => $data['semester'],
         ':curriculumYear' => $data['curriculumYear'],
+        ':curriculumId' => $data['curriculumId'],
         ':subjectType' => $data['subjectType'],
         ':units' => $data['units'],
         ':lectureHours' => $data['lectureHours'],
         ':labHours' => $data['labHours'],
         ':labSessionCount' => $data['labSessionCount'],
         ':preferredRoomType' => $data['preferredRoomType'],
+        ':gymOnly' => $data['gymOnly'] ? 1 : 0,
+        ':requiresRoom' => $data['requiresRoom'] ? 1 : 0,
         ':status' => SUBJECT_STATUS_ACTIVE,
     ]);
 
@@ -556,6 +955,9 @@ function updateSubject(string $subjectId, array $input): array
         'curriculumYear' => array_key_exists('curriculumYear', $input)
             ? $input['curriculumYear']
             : $existing['curriculumYear'],
+        'curriculumId' => array_key_exists('curriculumId', $input)
+            ? trim((string) $input['curriculumId'])
+            : ($existing['curriculumId'] ?? ''),
         'subjectType' => array_key_exists('subjectType', $input)
             ? $input['subjectType']
             : $existing['subjectType'],
@@ -574,6 +976,12 @@ function updateSubject(string $subjectId, array $input): array
         'preferredRoomType' => array_key_exists('preferredRoomType', $input)
             ? $input['preferredRoomType']
             : $existing['preferredRoomType'],
+        'gymOnly' => array_key_exists('gymOnly', $input)
+            ? $input['gymOnly']
+            : ($existing['gymOnly'] ?? false),
+        'requiresRoom' => array_key_exists('requiresRoom', $input)
+            ? $input['requiresRoom']
+            : ($existing['requiresRoom'] ?? true),
     ];
 
     $data = validateSubjectInput($merged, true);
@@ -581,7 +989,8 @@ function updateSubject(string $subjectId, array $input): array
         $data['departmentId'],
         $data['code'],
         $data['curriculumYear'],
-        $subjectId
+        $subjectId,
+        $data['curriculumId']
     );
 
     $stmt = db()->prepare(
@@ -593,12 +1002,15 @@ function updateSubject(string $subjectId, array $input): array
              yearLevel = :yearLevel,
              semester = :semester,
              curriculumYear = :curriculumYear,
+             curriculumId = :curriculumId,
              subjectType = :subjectType,
              units = :units,
              lectureHours = :lectureHours,
              labHours = :labHours,
              labSessionCount = :labSessionCount,
-             preferredRoomType = :preferredRoomType
+             preferredRoomType = :preferredRoomType,
+             gymOnly = :gymOnly,
+             requiresRoom = :requiresRoom
          WHERE uid = :uid'
     );
     $stmt->execute([
@@ -609,12 +1021,15 @@ function updateSubject(string $subjectId, array $input): array
         ':yearLevel' => $data['yearLevel'],
         ':semester' => $data['semester'],
         ':curriculumYear' => $data['curriculumYear'],
+        ':curriculumId' => $data['curriculumId'],
         ':subjectType' => $data['subjectType'],
         ':units' => $data['units'],
         ':lectureHours' => $data['lectureHours'],
         ':labHours' => $data['labHours'],
         ':labSessionCount' => $data['labSessionCount'],
         ':preferredRoomType' => $data['preferredRoomType'],
+        ':gymOnly' => $data['gymOnly'] ? 1 : 0,
+        ':requiresRoom' => $data['requiresRoom'] ? 1 : 0,
         ':uid' => $subjectId,
     ]);
 
@@ -826,6 +1241,11 @@ function applySubjectCatalogHoursFromImport(
  */
 function fetchCurriculumSummaries(?string $departmentId, ?string $status = SUBJECT_STATUS_ACTIVE): array
 {
+    require_once __DIR__ . '/Curriculum.php';
+    if (curriculumTableExists()) {
+        return fetchCurriculumRecords($departmentId, $status);
+    }
+
     $sql = 'SELECT
                 s.curriculumYear,
                 COUNT(*) AS subjectCount,
@@ -877,9 +1297,31 @@ function compareCurriculumYears(
     int $toYear,
     ?string $status = SUBJECT_STATUS_ACTIVE
 ): array {
-    $older = fetchSubjects($departmentId, null, null, $status, '', $fromYear);
-    $newer = fetchSubjects($departmentId, null, null, $status, '', $toYear);
+    return compareCurriculumBySelection(
+        fetchSubjects($departmentId, null, null, $status, '', $fromYear),
+        fetchSubjects($departmentId, null, null, $status, '', $toYear),
+        $fromYear,
+        $toYear
+    );
+}
 
+/**
+ * @param list<array<string,mixed>> $older
+ * @param list<array<string,mixed>> $newer
+ * @return array{
+ *   fromYear:int,
+ *   toYear:int,
+ *   added:list<array<string,mixed>>,
+ *   removed:list<array<string,mixed>>,
+ *   changed:list<array{code:string,title:string,changes:list<string>}>
+ * }
+ */
+function compareCurriculumBySelection(
+    array $older,
+    array $newer,
+    int $fromYear,
+    int $toYear
+): array {
     $byCode = static function (array $list): array {
         $map = [];
         foreach ($list as $row) {
@@ -1039,8 +1481,22 @@ function normalizeCurriculumSemesterLabel(string $value): string
 function importCurriculumSubjectsFromRows(
     array $rows,
     string $departmentId,
-    ?int $curriculumYearOverride = null
+    ?int $curriculumYearOverride = null,
+    ?string $curriculumId = null
 ): array {
+    $curriculumYearFromTrack = null;
+    if ($curriculumId !== null && $curriculumId !== '') {
+        require_once __DIR__ . '/Curriculum.php';
+        $curriculum = fetchCurriculumById($curriculumId);
+        if ($curriculum === null) {
+            throw new InvalidArgumentException('curriculumId not found.');
+        }
+        if ($curriculum['departmentId'] !== $departmentId) {
+            throw new InvalidArgumentException('curriculumId does not belong to this department.');
+        }
+        $curriculumYearFromTrack = (int) $curriculum['curriculumYear'];
+    }
+
     $created = 0;
     $updated = 0;
     $skipped = 0;
@@ -1057,7 +1513,9 @@ function importCurriculumSubjectsFromRows(
         }
 
         $yearRaw = curriculumCsvCell($row, ['curriculumyear', 'curriculum_year', 'curriculum year']);
-        $curriculumYear = $curriculumYearOverride ?? ($yearRaw !== '' ? (int) $yearRaw : (int) date('Y'));
+        $curriculumYear = $curriculumYearFromTrack
+            ?? $curriculumYearOverride
+            ?? ($yearRaw !== '' ? (int) $yearRaw : (int) date('Y'));
         $title = curriculumCsvCell($row, ['title', 'name', 'subjectname', 'subject_name', 'subject title']);
         $yearLevel = normalizeCurriculumYearLevel(
             curriculumCsvCell($row, ['yearlevel', 'year_level', 'year level', 'yearlevelname'])
@@ -1075,9 +1533,32 @@ function importCurriculumSubjectsFromRows(
             'serves',
             'serving department',
         ]);
+        $gymCell = curriculumCsvCell($row, ['gymonly', 'gym_only', 'gym only', 'gym']);
+        $needsRoomCell = curriculumCsvCell($row, [
+            'requiresroom',
+            'requires_room',
+            'needsroom',
+            'needs a room',
+            'needs room',
+        ]);
 
-        $uid = findSubjectUidByCode($departmentId, $code, $curriculumYear)
-            ?? findSubjectUidByCode($departmentId, $code, null);
+        $uid = null;
+        if ($curriculumId !== null && $curriculumId !== '') {
+            $stmt = db()->prepare(
+                'SELECT uid FROM subject
+                 WHERE curriculumId = :curriculumId AND UPPER(code) = :code
+                 LIMIT 1'
+            );
+            $stmt->execute([
+                ':curriculumId' => $curriculumId,
+                ':code' => strtoupper($code),
+            ]);
+            $uid = $stmt->fetchColumn() ?: null;
+        }
+        if (!$uid) {
+            $uid = findSubjectUidByCode($departmentId, $code, $curriculumYear)
+                ?? findSubjectUidByCode($departmentId, $code, null);
+        }
 
         try {
             if ($uid) {
@@ -1106,6 +1587,12 @@ function importCurriculumSubjectsFromRows(
                 if ($serves !== '') {
                     $patch['servingDepartmentName'] = $serves;
                 }
+                if ($gymCell !== '') {
+                    $patch['gymOnly'] = subjectFlagEnabled($gymCell, false);
+                }
+                if ($needsRoomCell !== '') {
+                    $patch['requiresRoom'] = subjectFlagEnabled($needsRoomCell, true);
+                }
                 if ($patch === []) {
                     $skipped++;
                     continue;
@@ -1122,11 +1609,14 @@ function importCurriculumSubjectsFromRows(
                 'yearLevel' => $yearLevel,
                 'semester' => $semester,
                 'curriculumYear' => $curriculumYear,
+                'curriculumId' => $curriculumId,
                 'units' => $unitsCell !== '' ? (float) $unitsCell : 3.0,
                 'lectureHours' => $lecCell !== '' ? (float) $lecCell : 0.0,
                 'labHours' => $labCell !== '' ? (float) $labCell : 0.0,
                 'subjectType' => $typeCell !== '' ? $typeCell : 'MAJOR',
                 'servingDepartmentName' => $serves,
+                'gymOnly' => $gymCell !== '' ? subjectFlagEnabled($gymCell, false) : false,
+                'requiresRoom' => $needsRoomCell !== '' ? subjectFlagEnabled($needsRoomCell, true) : true,
             ];
             if ($input['subjectType'] === '' && $serves === '') {
                 $input['subjectType'] = 'MAJOR';
@@ -1174,6 +1664,8 @@ function buildCurriculumExportCsv(array $subjects): string
         'labHours',
         'subjectType',
         'servingDepartment',
+        'gymOnly',
+        'requiresRoom',
     ];
     $lines = [implode(',', $headers)];
     foreach ($subjects as $row) {
@@ -1191,6 +1683,8 @@ function buildCurriculumExportCsv(array $subjects): string
             csvEscapeCell($lab == (int) $lab ? (string) (int) $lab : (string) $lab),
             csvEscapeCell((string) ($row['subjectType'] ?? 'MAJOR')),
             csvEscapeCell((string) ($row['servingDepartmentName'] ?? '')),
+            csvEscapeCell(!empty($row['gymOnly']) ? '1' : '0'),
+            csvEscapeCell(subjectRequiresRoom($row) ? '1' : '0'),
         ]);
     }
     return implode("\n", $lines) . "\n";

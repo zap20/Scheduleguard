@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Block subjects — ScheduleGuard</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="css/app.css?v=redesign-1" />
+    <script src="js/theme-boot.js"></script>
+    <link rel="stylesheet" href="css/schedule-grid.css?v=tt-8" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div>
+          <h1>ScheduleGuard</h1>
+          <div class="meta">
+            Block subjects · <span id="term-label">Current term</span> ·
+            <span id="user-label">…</span>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button id="logout-btn" class="btn btn-secondary" type="button">Sign out</button>
+        </div>
+      </header>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Subjects by class block</h2>
+            <p class="panel-sub">
+              Subjects grouped by class block for the current term. Population counts both
+              assigned block members and irregular students enrolled in that block’s meetings
+              (shown as <strong>2/40</strong> when two students use Block 1).
+            </p>
+          </div>
+          <div class="count-chip"><span id="offering-count">0</span> subject offerings</div>
+        </div>
+
+        <form id="filter-form" class="filter-bar">
+          <label id="department-filter-wrap">
+            Department
+            <select id="filter-departmentId" name="departmentId">
+              <option value="">All departments</option>
+            </select>
+          </label>
+          <label>
+            Year level
+            <select id="filter-yearLevel" name="yearLevel">
+              <option value="">All years</option>
+              <option value="1st Year">1st Year</option>
+              <option value="2nd Year">2nd Year</option>
+              <option value="3rd Year">3rd Year</option>
+              <option value="4th Year">4th Year</option>
+            </select>
+          </label>
+          <label class="grow">
+            Search subject
+            <input id="filter-q" name="q" type="search" placeholder="Code or title" />
+          </label>
+          <button class="btn" type="submit" style="width: auto; min-width: 110px">Apply</button>
+        </form>
+
+        <div id="subjects-alert" class="alert alert-error" role="alert"></div>
+
+        <div id="block-groups"></div>
+        <p id="subjects-empty" class="empty-state" hidden>No class blocks or subjects match these filters.</p>
+      </section>
+    </div>
+
+    <div id="subject-detail-modal" class="modal" hidden>
+      <div class="modal-card modal-card-wide" role="dialog" aria-labelledby="subject-detail-title">
+        <h3 id="subject-detail-title">Subject</h3>
+        <p id="subject-detail-sub" class="panel-sub"></p>
+        <dl id="subject-detail-dl" class="detail-dl"></dl>
+        <div id="subject-detail-meetings-wrap" hidden>
+          <h4 class="form-title" style="margin-top: 1.25rem">Weekly meetings</h4>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Day</th>
+                  <th>Time</th>
+                  <th>Room</th>
+                  <th>Instructor</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="subject-detail-meetings"></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="subject-detail-students-wrap" style="margin-top: 1.25rem">
+          <div class="panel-head" style="margin-bottom: 0.5rem; padding: 0">
+            <div>
+              <h4 class="form-title" style="margin: 0">Students</h4>
+              <p class="panel-sub" style="margin: 0.25rem 0 0">
+                Regular and Irregular students in this class block.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="btn btn-secondary"
+              id="subject-detail-download"
+              style="width: auto; min-width: 0"
+            >
+              Download list
+            </button>
+          </div>
+          <div id="subject-detail-students"></div>
+          <p id="subject-detail-students-empty" class="empty-state" hidden>
+            No students in this block yet.
+          </p>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="subject-detail-close" style="width: auto">
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div id="remove-student-modal" class="modal confirm-modal" hidden>
+      <div class="modal-card" role="dialog" aria-labelledby="remove-student-title" aria-describedby="remove-student-summary">
+        <h3 id="remove-student-title">Remove student</h3>
+        <p id="remove-student-summary" class="panel-sub"></p>
+        <p class="field-hint">
+          Their meetings for this block will be cleared so they can be scheduled again.
+        </p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="remove-student-cancel">Cancel</button>
+          <button type="button" class="btn btn-danger" id="remove-student-confirm">Remove</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script src="js/shell.js?v=redesign-1"></script>
+    <script src="js/attendance-common.js"></script>
+    <script src="js/schedule-grid.js?v=block-cap-1"></script>
+    <script src="js/subjects-catalog.js?v=confirm-panel-1"></script>
+  </body>
+</html>

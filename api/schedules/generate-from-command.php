@@ -27,6 +27,7 @@ if ($departmentId === null) {
 }
 
 try {
+    set_time_limit(300);
     $parsed = parseScheduleCommand($raw, $departmentId);
     $parsed = applyScheduleCommandSemesterDefault(
         $parsed,
@@ -46,7 +47,40 @@ try {
         1,
         (int) $parsed['curriculumYear']
     );
-    if ($input['subjects'] === []) {
+    if (($parsed['commandKind'] ?? '') === 'subject') {
+        $subjectId = trim((string) ($parsed['subjectId'] ?? ''));
+        $subject = $subjectId !== '' ? fetchSubjectById($subjectId) : null;
+        if ($subject === null) {
+            jsonError(
+                sprintf(
+                    'No active subject "%s" found. Check the code, year, and curriculum.',
+                    (string) ($parsed['subjectCode'] ?? '')
+                ),
+                422
+            );
+        }
+        $input['subjects'] = [$subject];
+    } else {
+        $groups = buildScheduleCommandCurriculumGroups($parsed, $input);
+        $subjectCount = 0;
+        foreach ($groups as $group) {
+            $subjectCount += count($group['subjects'] ?? []);
+        }
+        if ($subjectCount === 0) {
+            $majorLabel = implode(' / ', $parsed['curriculumMajors'] ?? []);
+            jsonError(
+                sprintf(
+                    'No active subjects found for %s / %s / curriculum %d%s.',
+                    $parsed['yearLevel'],
+                    $parsed['semester'],
+                    $parsed['curriculumYear'],
+                    $majorLabel !== '' ? ' (' . $majorLabel . ')' : ''
+                ),
+                422
+            );
+        }
+    }
+    if (($parsed['commandKind'] ?? '') === 'subject' && $input['subjects'] === []) {
         jsonError(
             sprintf(
                 'No active subjects found for %s / %s / curriculum %d.',

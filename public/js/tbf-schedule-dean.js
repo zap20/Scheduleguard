@@ -28,6 +28,8 @@
 
   let allRows = [];
   let roomsCatalog = [];
+  let currentDetailId = "";
+  let currentRoomPage = 0;
 
   function escapeHtml(value) {
     return String(value)
@@ -111,6 +113,9 @@
   function buildRoomCards(rows) {
     const map = {};
     rows.forEach(function (row) {
+      if (!window.ScheduleGrid.scheduleOccupiesRoom(row)) {
+        return;
+      }
       const id = row.roomId || roomTitle(row);
       if (!map[id]) {
         map[id] = {
@@ -253,17 +258,73 @@
     return hit ? roomTitle(hit) : "Room";
   }
 
+  function catalogRoomById(id) {
+    return (
+      roomsCatalog.find(function (r) {
+        return String(r.uid) === String(id);
+      }) || null
+    );
+  }
+
+  function roomPageBarHtml(pages, pageIndex, room) {
+    if (!pages || pages.length < 2) return "";
+    return (
+      '<div class="sg-page-bar" role="tablist" aria-label="Overlap pages">' +
+      pages
+        .map(function (_, i) {
+          return (
+            '<button type="button" class="sg-page-btn' +
+            (i === pageIndex ? " is-active" : "") +
+            '" data-room-page="' +
+            i +
+            '">' +
+            escapeHtml(window.ScheduleGrid.overlapPageLabel(room, i)) +
+            "</button>"
+          );
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+
   function openDetail(id) {
+    if (id !== currentDetailId) {
+      currentRoomPage = 0;
+    }
+    currentDetailId = id || "";
     const rows = rowsForRoom(id);
     const title = roomLabel(id);
+    const room =
+      catalogRoomById(id) ||
+      (window.ScheduleGrid.inferRoomFromMeetings
+        ? window.ScheduleGrid.inferRoomFromMeetings(rows)
+        : null);
+    const pages = window.ScheduleGrid.partitionMeetingsIntoPages
+      ? window.ScheduleGrid.partitionMeetingsIntoPages(rows)
+      : [rows];
+    if (currentRoomPage >= pages.length) currentRoomPage = 0;
+    const usePages = pages.length > 1;
+    const visibleRows = usePages ? pages[currentRoomPage] || [] : rows;
 
     cardsView.hidden = true;
     detailView.hidden = false;
     listPanel.hidden = false;
 
     detailTitle.textContent = title;
-    detailSub.textContent =
-      "TBF weekly grid by room · " + rows.length + " unassigned meeting(s)";
+    if (usePages) {
+      detailSub.textContent =
+        window.ScheduleGrid.overlapPageLabel(room, currentRoomPage) +
+        " of " +
+        pages.length +
+        " · " +
+        visibleRows.length +
+        " meeting(s) on this page · " +
+        rows.length +
+        " total";
+    } else {
+      detailSub.textContent =
+        "TBF weekly grid by room · " + rows.length + " unassigned meeting(s)";
+    }
 
     if (!rows.length) {
       gridEl.innerHTML = "";
@@ -273,8 +334,16 @@
     }
 
     emptyEl.hidden = true;
-    gridEl.innerHTML = window.renderScheduleGrid(toGridBlocks(rows));
-    bodyEl.innerHTML = rows
+    gridEl.innerHTML =
+      roomPageBarHtml(pages, currentRoomPage, room) +
+      window.renderScheduleGrid(toGridBlocks(visibleRows));
+    gridEl.querySelectorAll("[data-room-page]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        currentRoomPage = parseInt(btn.getAttribute("data-room-page"), 10) || 0;
+        openDetail(currentDetailId);
+      });
+    });
+    bodyEl.innerHTML = visibleRows
       .map(function (row) {
         return (
           "<tr>" +
@@ -304,6 +373,8 @@
   }
 
   function showCards() {
+    currentDetailId = "";
+    currentRoomPage = 0;
     detailView.hidden = true;
     listPanel.hidden = true;
     cardsView.hidden = false;

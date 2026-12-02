@@ -11,7 +11,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=20260818-curric1" />
+    <link rel="stylesheet" href="css/app.css?v=redesign-1" />
     <script src="js/theme-boot.js"></script>
   </head>
   <body>
@@ -35,15 +35,17 @@
         </button>
       </div>
 
+      <p id="department-scope-chip" class="dept-scope-chip" hidden></p>
       <section id="pane-subjects" class="module-pane" data-pane="subjects">
       <section class="panel">
         <div class="panel-head">
           <div>
             <h2>Subjects</h2>
             <p class="panel-sub">
-              Define major and minor subjects with lecture/lab hours. Enter total lab hours (e.g. 3
-              or 6); when generating a schedule the lab is split into two day-sessions based on
-              availability. Use <strong>Edit</strong> to set Type and Serving department (Serves).
+              Define major and minor subjects with lecture/lab hours. Lecture meetings use MST
+              rooms; lab meetings use lab rooms. Turn on <strong>Gym only</strong> for PE / PATHFIT,
+              or turn off <strong>Needs a room</strong> for OJT. Lab totals longer than 3 hours are
+              split into two day-sessions when a schedule is created.
             </p>
           </div>
           <div class="panel-head-actions">
@@ -126,8 +128,8 @@
             <div>
               <h2>Curriculum</h2>
               <p class="panel-sub">
-                Review recent curriculum years, compare changes against the previous year, then add
-                a subject or import a CSV. Title may be left blank.
+                Manage program curricula (e.g. BSIT, BSIT-BA), choose the active curriculum per major,
+                compare revisions, then add subjects or import CSV.
               </p>
             </div>
             <div class="panel-head-actions">
@@ -203,10 +205,83 @@
           <div id="curric-alert" class="alert alert-error" role="alert"></div>
           <div id="curric-success" class="alert alert-success" role="status"></div>
 
-          <h3 class="form-title">Recent curricula</h3>
-          <div id="curric-years" class="curriculum-year-grid"></div>
+          <form id="curric-create-form" class="stack-form inset-form" style="margin-bottom: 1rem">
+            <h3 class="form-title">Add curriculum</h3>
+            <p class="panel-sub">
+              Create a program track such as <strong>BSIT</strong> or <strong>BSIT-BA</strong>, then
+              set it as the active curriculum for that major when ready.
+            </p>
+            <div class="form-row form-row-2">
+              <label id="curric-create-department-wrap">
+                Department
+                <select id="curric-create-departmentId" name="departmentId">
+                  <option value="">Select department…</option>
+                </select>
+              </label>
+              <label>
+                Major / program
+                <input
+                  id="curric-create-majorName"
+                  name="majorName"
+                  type="text"
+                  maxlength="100"
+                  placeholder="e.g. BSIT or BSIT-BA"
+                  required
+                />
+              </label>
+            </div>
+            <div class="form-row form-row-2">
+              <label>
+                Curriculum year
+                <input
+                  id="curric-create-year"
+                  name="curriculumYear"
+                  type="number"
+                  min="2000"
+                  max="2100"
+                  value="2026"
+                  required
+                />
+              </label>
+              <label class="checkbox-label checkbox-label--end">
+                <input id="curric-create-setActive" name="setActive" type="checkbox" checked />
+                Set as active curriculum for this major
+              </label>
+            </div>
+            <button class="btn" type="submit" id="curric-create-submit" style="width: auto; min-width: 160px">
+              Add curriculum
+            </button>
+          </form>
+
+          <h3 class="form-title">Curricula</h3>
+          <p class="panel-sub" id="curric-selected-label" style="margin-top: 0">
+            Click a card to view its subjects. Use Status to mark that curriculum Active or Inactive.
+          </p>
+          <div class="module-tabs curric-status-tabs" role="tablist" aria-label="Curriculum status">
+            <button
+              type="button"
+              class="module-tab is-active"
+              data-curric-status="active"
+              role="tab"
+              aria-selected="true"
+              id="curric-tab-active"
+            >
+              Active <span class="count-chip" id="curric-tab-active-count">0</span>
+            </button>
+            <button
+              type="button"
+              class="module-tab"
+              data-curric-status="inactive"
+              role="tab"
+              aria-selected="false"
+              id="curric-tab-inactive"
+            >
+              Inactive <span class="count-chip" id="curric-tab-inactive-count">0</span>
+            </button>
+          </div>
+          <div id="curric-years" class="curriculum-status-cards"></div>
           <p id="curric-years-empty" class="empty-state" hidden>
-            No curriculum years yet. Add a subject or import the CSV template.
+            No curricula yet. Add a curriculum above or import subjects from CSV.
           </p>
 
           <div id="curric-compare" class="curriculum-compare" hidden></div>
@@ -220,58 +295,65 @@
     </div>
 
     <div id="subject-modal" class="modal" hidden>
-      <div class="modal-card modal-card-wide" role="dialog" aria-labelledby="subject-modal-title">
+      <div class="modal-card modal-card-wide subject-modal" role="dialog" aria-labelledby="subject-modal-title">
         <h3 id="subject-modal-title">Add subject</h3>
-        <p class="panel-sub">
-          Major = your program core. Minor = taught by your faculty for another program (set Serving
-          department).
+        <p class="panel-sub subject-modal-intro">
+          Set code, title, term placement, and hours. Choose <strong>Minor</strong> only when another
+          program owns the offering.
         </p>
         <div id="subject-modal-alert" class="alert alert-error" role="alert"></div>
-        <form id="subject-form" class="stack-form" novalidate>
+        <form id="subject-form" class="stack-form subject-modal-form" novalidate>
           <input type="hidden" id="subject-uid" name="uid" value="" />
-          <label id="subject-department-wrap">
-            Owning department
-            <select id="subject-departmentId" name="departmentId" required>
-              <option value="">Select department…</option>
-            </select>
-          </label>
-          <label>
-            Type
-            <select id="subject-subjectType" name="subjectType" required>
-              <option value="MAJOR">Major</option>
-              <option value="MINOR">Minor</option>
-            </select>
-          </label>
-          <label id="subject-serving-wrap">
-            Serving department (Serves)
+          <input type="hidden" id="subject-curriculumId" name="curriculumId" value="" />
+
+          <div class="form-row form-row-2">
+            <label>
+              Code
+              <input id="subject-code" name="code" type="text" required maxlength="50" placeholder="e.g. IT 101" />
+            </label>
+            <label>
+              Title
+              <input
+                id="subject-title"
+                name="title"
+                type="text"
+                maxlength="200"
+                placeholder="e.g. Introduction to Computing"
+              />
+            </label>
+          </div>
+
+          <div class="form-row form-row-2">
+            <label>
+              Type
+              <select id="subject-subjectType" name="subjectType" required>
+                <option value="MAJOR">Major</option>
+                <option value="MINOR">Minor</option>
+              </select>
+            </label>
+            <label id="subject-department-wrap">
+              Owning department
+              <select id="subject-departmentId" name="departmentId" required>
+                <option value="">Select department…</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="subject-minor-field" id="subject-serving-wrap" hidden>
+            <label for="subject-servingDepartmentName">Serving department (Serves)</label>
             <input
               id="subject-servingDepartmentName"
               name="servingDepartmentName"
               type="text"
               list="serving-department-suggestions"
               maxlength="150"
-              placeholder="Type CICT, Criminology, or a new program name"
+              placeholder="e.g. Criminology"
               autocomplete="off"
             />
             <datalist id="serving-department-suggestions"></datalist>
-            <span class="panel-sub" style="margin:0.25rem 0 0;font-weight:400">
-              Type a name and Save. New names are added to departments. Leave blank for Major (no Serves).
-            </span>
-          </label>
-          <label>
-            Code
-            <input id="subject-code" name="code" type="text" required maxlength="50" placeholder="e.g. IF211" />
-          </label>
-          <label>
-            Title
-            <input
-              id="subject-title"
-              name="title"
-              type="text"
-              maxlength="200"
-              placeholder="e.g. IT Fundamentals (optional)"
-            />
-          </label>
+            <p class="field-hint">Required for minor subjects — the program this course is offered to.</p>
+          </div>
+
           <div class="form-row form-row-2">
             <label>
               Year level
@@ -291,6 +373,7 @@
               </select>
             </label>
           </div>
+
           <div class="form-row form-row-2">
             <label>
               Curriculum year
@@ -309,6 +392,7 @@
               <input id="subject-units" name="units" type="number" min="0.5" max="12" step="0.5" value="3" required />
             </label>
           </div>
+
           <div class="form-row form-row-2">
             <label>
               Lecture hours
@@ -336,13 +420,32 @@
               />
             </label>
           </div>
-          <p class="panel-sub" id="subject-session-hint">
-            Enter total lab hours (3, 6, …). When a schedule is created, the lab is split into two
-            day-sessions wherever free slots allow.
+
+          <p class="field-hint" id="subject-session-hint">
+            Lecture hours are placed in MST rooms. Lab hours are placed in lab rooms. Lab totals
+            longer than 3h are split into two day-sessions when a schedule is created.
           </p>
+
+          <div class="flag-toggle-row">
+            <label class="flag-toggle">
+              <input id="subject-gymOnly" name="gymOnly" type="checkbox" />
+              <span>
+                <strong>Gym only</strong>
+                Enable for PE / PATHFIT. This subject is scheduled in GYM rooms only.
+              </span>
+            </label>
+            <label class="flag-toggle">
+              <input id="subject-requiresRoom" name="requiresRoom" type="checkbox" checked />
+              <span>
+                <strong>Needs a room</strong>
+                Leave on for classroom subjects. Turn off for OJT / practicum (no room assigned).
+              </span>
+            </label>
+          </div>
+
           <div class="modal-actions">
-            <button type="button" class="btn btn-secondary" id="subject-cancel" style="width: auto">Cancel</button>
-            <button type="submit" class="btn" style="width: auto; min-width: 120px">Save</button>
+            <button type="button" class="btn btn-secondary" id="subject-cancel">Cancel</button>
+            <button type="submit" class="btn subject-modal-save">Save</button>
           </div>
         </form>
       </div>
@@ -351,7 +454,7 @@
     <script src="js/api.js?v=20260818-curric1"></script>
     <script src="js/auth.js?v=20260818-curric1"></script>
     <script src="js/attendance-common.js?v=20260818-curric1"></script>
-    <script src="js/shell.js?v=nav-no-load-5"></script>
-    <script src="js/curriculum.js?v=20260818-dept-scope"></script>
+    <script src="js/shell.js?v=redesign-1"></script>
+    <script src="js/curriculum.js?v=curric-status-toggle-1"></script>
   </body>
 </html>

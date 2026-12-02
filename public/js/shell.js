@@ -14,7 +14,8 @@
     ],
     Dean: [
       { href: "app.html", label: "Dashboard" },
-      { href: "curriculum.html", label: "Subjects" },
+      { href: "subjects.html", label: "Block subjects" },
+      { href: "curriculum.html", label: "Manage subjects" },
       { href: "rooms.html", label: "Rooms" },
       {
         label: "Schedules",
@@ -25,7 +26,7 @@
         ],
       },
       { href: "users.html", label: "Users" },
-      { href: "blocking.html", label: "Blocking" },
+      { href: "settings.html", label: "System settings" },
       { href: "audit.html", label: "Audit trail" },
     ],
     HR: [
@@ -36,9 +37,12 @@
     ],
     ProgramHead: [
       { href: "app.html", label: "Dashboard" },
-      { href: "curriculum.html", label: "Subjects" },
+      { href: "subjects.html", label: "Block subjects" },
+      { href: "curriculum.html", label: "Manage subjects" },
+      { href: "programhead-users.html", label: "Students & faculty" },
       { href: "evaluation.html", label: "Evaluation" },
       { href: "enrollment.html", label: "Class blocks / Enrollment" },
+      { href: "irregular-schedule.html", label: "Irregular schedule" },
       { href: "blocking.html", label: "Blocking" },
     ],
     Checker: [{ href: "app.html", label: "Dashboard" }],
@@ -52,6 +56,38 @@
     "schedules.html": true,
     "class-blocks.html": true,
   };
+
+  // Stroke icon paths (24x24) for the sidebar, keyed by page.
+  const ICONS = {
+    "app.html": '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+    calendar: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',
+    check: '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2h9"/>',
+    users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7M18 14.8c1.8.7 3 2.4 3.5 5.2"/>',
+    block: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
+    "subjects.html": '<path d="M4 19.5V5a2 2 0 012-2h13v16H6a2 2 0 00-2 2z"/><path d="M8 7h7"/>',
+    "curriculum.html": '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+    "rooms.html": '<path d="M3 21h18"/><path d="M5 21V5a2 2 0 012-2h10a2 2 0 012 2v16"/><path d="M14 12h.01"/>',
+    "enrollment.html": '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><path d="M17 14v6M14 17h6"/>',
+    "settings.html": '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+    "audit.html": '<path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+    signOut: '<path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>',
+    menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    moon: '<path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  };
+  ICONS["faculty-schedule.html"] = ICONS["student-schedule.html"] = ICONS["irregular-schedule.html"] = ICONS.calendar;
+  ICONS["attendance-faculty.html"] = ICONS["attendance-hr.html"] = ICONS["evaluation.html"] = ICONS.check;
+  ICONS["users.html"] = ICONS["programhead-users.html"] = ICONS.users;
+  ICONS["blocking.html"] = ICONS["student-blocks.html"] = ICONS.block;
+
+  function icon(name) {
+    return (
+      '<svg class="shell-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" ' +
+      'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      (ICONS[name] || "") +
+      "</svg>"
+    );
+  }
 
   function currentPage() {
     const path = window.location.pathname.replace(/\\/g, "/");
@@ -76,8 +112,8 @@
       btn.setAttribute("aria-pressed", isDark ? "true" : "false");
       btn.setAttribute("aria-label", isDark ? "Switch to light theme" : "Switch to dark theme");
       btn.title = isDark ? "Light theme" : "Dark theme";
-      const icon = btn.querySelector(".theme-toggle__icon");
-      if (icon) icon.textContent = isDark ? "☀" : "☾";
+      const iconEl = btn.querySelector(".theme-toggle__icon");
+      if (iconEl) iconEl.innerHTML = icon(isDark ? "sun" : "moon");
     });
   }
 
@@ -98,14 +134,26 @@
     drawer.innerHTML =
       '<div class="drawer-head">' +
       '<img class="brand-logo brand-logo--seait" src="img/seait-logo.png" alt="SEAIT" width="96" height="96" />' +
+      '<div class="drawer-title"><span class="drawer-brand">ScheduleGuard</span><span class="drawer-school">SEAIT</span></div>' +
+      '<button type="button" class="drawer-icon-btn drawer-menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="drawer-nav">' +
+      icon("menu") +
+      "</button>" +
       "</div>" +
       '<nav class="drawer-nav" id="drawer-nav" aria-label="Modules"></nav>' +
       '<div class="drawer-foot">' +
-      '<button type="button" class="btn btn-secondary" id="drawer-logout-btn">Sign out</button>' +
+      '<span class="drawer-avatar" id="drawer-avatar" aria-hidden="true"></span>' +
+      '<div class="drawer-user"><span class="drawer-user__name" id="drawer-user-name"></span><span id="drawer-user-role"></span></div>' +
+      '<button type="button" class="drawer-icon-btn" id="drawer-logout-btn" aria-label="Sign out" title="Sign out">' +
+      icon("signOut") +
+      "</button>" +
       "</div>";
 
     document.body.classList.add("has-app-drawer");
     document.body.insertBefore(drawer, document.body.firstChild);
+    drawer.querySelector(".drawer-menu-btn").addEventListener("click", function () {
+      const open = drawer.classList.toggle("is-menu-open");
+      this.setAttribute("aria-expanded", open ? "true" : "false");
+    });
     decorateTopbars();
 
     document.querySelectorAll('.topbar a.text-link[href="app.html"]').forEach(function (a) {
@@ -142,7 +190,7 @@
         const toggle = document.createElement("button");
         toggle.type = "button";
         toggle.className = "theme-toggle";
-        toggle.innerHTML = '<span class="theme-toggle__icon" aria-hidden="true">☾</span>';
+        toggle.innerHTML = '<span class="theme-toggle__icon" aria-hidden="true"></span>';
         toggle.addEventListener("click", toggleTheme);
         // Place to the right of the CICT logo.
         const cict = actions.querySelector(".brand-logo--cict");
@@ -222,6 +270,16 @@
     }
   }
 
+  function renderUserCard(user) {
+    if (!user) return;
+    const first = user.firstName || "";
+    const last = user.lastName || "";
+    document.getElementById("drawer-avatar").textContent = (first.charAt(0) + last.charAt(0)).toUpperCase();
+    document.getElementById("drawer-user-name").textContent = (first + " " + last).trim();
+    document.getElementById("drawer-user-role").textContent =
+      user.role === "ProgramHead" ? "Program Head" : user.role || "";
+  }
+
   function bindScheduleDrawerToggle(nav, role) {
     nav.querySelectorAll(".drawer-toggle").forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -240,11 +298,27 @@
     });
   }
 
-  function renderNav(role) {
+  function renderNav(role, user) {
     const nav = document.getElementById("drawer-nav");
     if (!nav) return;
     const page = currentPage();
-    const links = MODULES[role] || MODULES.Checker;
+    let links = (MODULES[role] || MODULES.Checker).slice();
+
+    if (role === "Faculty" && user && user.evaluator) {
+      const ev = user.evaluator;
+      if (ev.evaluatorCanAddStudent) {
+        links.push({ href: "programhead-users.html", label: "Add student" });
+      }
+      if (ev.evaluatorCanEvaluate) {
+        links.push({ href: "evaluation.html", label: "Evaluation" });
+      }
+      if (ev.evaluatorCanAssignBlock) {
+        links.push({ href: "enrollment.html", label: "Class blocks / Enrollment" });
+      }
+      if (ev.evaluatorCanAssignIrregular) {
+        links.push({ href: "irregular-schedule.html", label: "Irregular schedule" });
+      }
+    }
 
     nav.innerHTML = links
       .map(function (link, index) {
@@ -253,7 +327,9 @@
             return c.href === page;
           });
           const groupActive = childActive || SCHEDULE_CHILD_PAGES[page];
-          const open = groupActive ? " is-open" : "";
+          // The dashboard also shows the group open, so its load badges are visible.
+          const expanded = groupActive || page === "app.html";
+          const open = expanded ? " is-open" : "";
           const activeParent = groupActive ? " is-active" : "";
           const kids = link.children
             .map(function (child) {
@@ -278,9 +354,10 @@
             '<button type="button" class="drawer-link drawer-toggle' +
             activeParent +
             '" aria-expanded="' +
-            (groupActive ? "true" : "false") +
+            (expanded ? "true" : "false") +
             '">' +
-            "<span>" +
+            '<span class="drawer-link__label">' +
+            icon("calendar") +
             link.label +
             "</span>" +
             '<span class="drawer-caret" aria-hidden="true"></span>' +
@@ -298,7 +375,10 @@
           active +
           '" href="' +
           link.href +
-          '">' +
+          '"' +
+          (active ? ' aria-current="page"' : "") +
+          ">" +
+          icon(link.href) +
           link.label +
           "</a>"
         );
@@ -336,17 +416,15 @@
       const user = result.data.user;
       window.ScheduleGuardApi.setSession(user, window.ScheduleGuardApi.getToken());
 
-      const label = document.getElementById("drawer-user-label");
-      if (label) {
-        label.textContent = user.firstName + " " + user.lastName + " · " + user.role;
-      }
-      renderNav(user.role);
+      renderUserCard(user);
+      renderNav(user.role, user);
       await decorateScheduleNavSummaries(user.role);
       bindLogout(document.getElementById("drawer-logout-btn"));
     } catch {
       const stored = getSessionRole();
       if (stored) {
-        renderNav(stored);
+        renderUserCard(window.ScheduleGuardApi.getStoredUser());
+        renderNav(stored, null);
         await decorateScheduleNavSummaries(stored);
         bindLogout(document.getElementById("drawer-logout-btn"));
       }

@@ -39,13 +39,19 @@ if ($departmentId === '') {
 
 $yearRaw = isset($_POST['curriculumYear']) ? trim((string) $_POST['curriculumYear']) : '';
 $yearOverride = $yearRaw !== '' ? (int) $yearRaw : null;
+$curriculumId = isset($_POST['curriculumId']) ? trim((string) $_POST['curriculumId']) : '';
 if ($yearOverride !== null && ($yearOverride < 2000 || $yearOverride > 2100)) {
     jsonError('curriculumYear must be between 2000 and 2100.', 422);
 }
 
 try {
     $rows = parseCurriculumCsv($tmpPath);
-    $result = importCurriculumSubjectsFromRows($rows, $departmentId, $yearOverride);
+    $result = importCurriculumSubjectsFromRows(
+        $rows,
+        $departmentId,
+        $yearOverride,
+        $curriculumId !== '' ? $curriculumId : null
+    );
 } catch (InvalidArgumentException $e) {
     jsonError($e->getMessage(), 422);
 } catch (Throwable $e) {
@@ -73,4 +79,5 @@ jsonSuccess([
     'failedCount' => count($result['failed']),
     'failed' => array_slice($result['failed'], 0, 50),
     'curriculumYear' => $yearOverride,
+    'curriculumId' => $curriculumId !== '' ? $curriculumId : null,
 ]);

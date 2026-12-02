@@ -19,6 +19,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/Schedule.php';
 require_once __DIR__ . '/Subject.php';
 require_once __DIR__ . '/Term.php';
+require_once __DIR__ . '/UserManagement.php';
 
 /** Stay below the next whole load (8.33 / 8.67 OK for an 8 target; never 9+). */
 const FACULTY_LOAD_TOTAL_CEILING_EPSILON = 0.999;
@@ -58,13 +59,20 @@ function maxTotalLoadForAssignment(
     float $targetTotal,
     float $currentLoad,
     string $loadMode,
-    float $loadGap
+    float $loadGap,
+    ?string $employmentType = null
 ): float {
     if ($loadMode === 'incremental') {
-        return $currentLoad + $loadGap + FACULTY_LOAD_TOTAL_CEILING_EPSILON;
+        $computed = $currentLoad + $loadGap + FACULTY_LOAD_TOTAL_CEILING_EPSILON;
+    } else {
+        $computed = $targetTotal + FACULTY_LOAD_TOTAL_CEILING_EPSILON;
     }
 
-    return $targetTotal + FACULTY_LOAD_TOTAL_CEILING_EPSILON;
+    if (function_exists('facultyMaxLoadForEmploymentType')) {
+        $computed = min($computed, facultyMaxLoadForEmploymentType($employmentType));
+    }
+
+    return $computed;
 }
 
 /**
@@ -169,6 +177,206 @@ function computeDepartmentFacultyNoLoadSummary(?string $departmentId): array
         'noLoadCount' => $noLoadCount,
         'withLoadCount' => max(0, $total - $noLoadCount),
     ];
+}
+
+/**
+ * How many faculty to hire after using existing underloaded staff.
+ *
+ * Full-time target = 8 loads; part-time target = 3 loads.
+ * Remaining TBF load after existing faculty capacity:
+ *   - each full block of 8 → hire 1 full-time
+ *   - leftover below 8 → hire 1 part-time
+ *
+ * @return array<string,mixed>
+ */
+function computeDepartmentHiringRecommendation(?string $departmentId): array
+{
+    require_once __DIR__ . '/UserManagement.php';
+
+    if ($departmentId === null || trim($departmentId) === '') {
+        return [
+            'departmentId' => null,
+            'remainingTbfLoad' => 0.0,
+            'availableFromExistingFaculty' => 0.0,
+            'remainingAfterExisting' => 0.0,
+            'noLoadFacultyCount' => 0,
+            'noLoadFaculty' => [],
+            'fullTimeHiresRecommended' => 0,
+            'partTimeHiresRecommended' => 0,
+            'summary' => 'No department selected.',
+        ];
+    }
+
+    $tbf = computeDepartmentTbfLoadSummary($departmentId);
+    $remainingLoad = (float) ($tbf['totalLoad'] ?? 0);
+    $term = currentTermWindow();
+    $academicYear = (int) $term['academicYear'];
+    $semester = (string) $term['semester'];
+    $faculty = listActiveFacultyForDepartment($departmentId);
+
+    $availableCapacity = 0.0;
+    $noLoadFaculty = [];
+    foreach ($faculty as $fac) {
+        $current = currentFacultyLoadForTerm((string) $fac['uid'], $academicYear, $semester);
+        $load = (float) ($current['load'] ?? 0);
+        $minLoad = (float) ($fac['minLoad'] ?? facultyMinLoadForEmploymentType(
+            (string) ($fac['employmentType'] ?? 'Regular')
+        ));
+        $gap = max(0.0, $minLoad - $load);
+        $availableCapacity += $gap;
+        if ($load <= 0.001) {
+            $noLoadFaculty[] = [
+                'uid' => (string) $fac['uid'],
+                'fullName' => (string) $fac['fullName'],
+                'employmentType' => (string) ($fac['employmentType'] ?? 'Regular'),
+                'minLoad' => $minLoad,
+            ];
+        }
+    }
+
+    $remainingAfterExisting = max(0.0, $remainingLoad - $availableCapacity);
+    $regularMin = facultyMinLoadForEmploymentType('Regular');
+    $fullTimeNeeded = (int) floor(($remainingAfterExisting / $regularMin) + 1e-9);
+    $leftover = $remainingAfterExisting - ($fullTimeNeeded * $regularMin);
+    $partTimeNeeded = $leftover > 0.001 ? 1 : 0;
+
+    $summaryParts = [];
+    $summaryParts[] = sprintf('Remaining unassigned load: %.2f', $remainingLoad);
+    if ($noLoadFaculty !== []) {
+        $summaryParts[] = sprintf(
+            '%d faculty with no load yet can absorb up to %.2f load',
+            count($noLoadFaculty),
+            $availableCapacity
+        );
+    } elseif ($availableCapacity > 0.001) {
+        $summaryParts[] = sprintf(
+            'Existing faculty can still take %.2f more load',
+            $availableCapacity
+        );
+    }
+    if ($remainingAfterExisting <= 0.001) {
+        $summaryParts[] = 'No new hires needed after using current faculty capacity.';
+    } else {
+        $hireBits = [];
+        if ($fullTimeNeeded > 0) {
+            $hireBits[] = $fullTimeNeeded . ' full-time (8 loads each)';
+        }
+        if ($partTimeNeeded > 0) {
+            $hireBits[] = '1 part-time (under 8 loads remaining)';
+        }
+        $summaryParts[] = 'Recommend hiring: ' . implode(' and ', $hireBits) . '.';
+    }
+
+    return [
+        'departmentId' => $departmentId,
+        'remainingTbfLoad' => round($remainingLoad, 2),
+        'availableFromExistingFaculty' => round($availableCapacity, 2),
+        'remainingAfterExisting' => round($remainingAfterExisting, 2),
+        'noLoadFacultyCount' => count($noLoadFaculty),
+        'noLoadFaculty' => $noLoadFaculty,
+        'fullTimeHiresRecommended' => $fullTimeNeeded,
+        'partTimeHiresRecommended' => $partTimeNeeded,
+        'totalHiresRecommended' => $fullTimeNeeded + $partTimeNeeded,
+        'summary' => implode(' ', $summaryParts),
+    ];
+}
+
+/**
+ * Chart-ready hiring analytics from department recommendation rows.
+ *
+ * @param list<array<string,mixed>> $departments
+ * @return array<string,mixed>
+ */
+function buildHiringAnalytics(array $departments): array
+{
+    $labels = [];
+    $remainingTbfLoad = [];
+    $existingCapacity = [];
+    $remainingAfterExisting = [];
+    $fullTimeHires = [];
+    $partTimeHires = [];
+    $totalHires = [];
+    $noLoadFacultyCount = [];
+
+    foreach ($departments as $row) {
+        $labels[] = (string) ($row['departmentName'] ?? 'Department');
+        $remainingTbfLoad[] = (float) ($row['remainingTbfLoad'] ?? 0);
+        $existingCapacity[] = (float) ($row['availableFromExistingFaculty'] ?? 0);
+        $remainingAfterExisting[] = (float) ($row['remainingAfterExisting'] ?? 0);
+        $fullTimeHires[] = (int) ($row['fullTimeHiresRecommended'] ?? 0);
+        $partTimeHires[] = (int) ($row['partTimeHiresRecommended'] ?? 0);
+        $totalHires[] = (int) ($row['totalHiresRecommended'] ?? 0);
+        $noLoadFacultyCount[] = (int) ($row['noLoadFacultyCount'] ?? 0);
+    }
+
+    return [
+        'labels' => $labels,
+        'remainingTbfLoad' => $remainingTbfLoad,
+        'existingCapacity' => $existingCapacity,
+        'remainingAfterExisting' => $remainingAfterExisting,
+        'fullTimeHires' => $fullTimeHires,
+        'partTimeHires' => $partTimeHires,
+        'totalHires' => $totalHires,
+        'noLoadFacultyCount' => $noLoadFacultyCount,
+        'totals' => [
+            'remainingTbfLoad' => round(array_sum($remainingTbfLoad), 2),
+            'existingCapacity' => round(array_sum($existingCapacity), 2),
+            'remainingAfterExisting' => round(array_sum($remainingAfterExisting), 2),
+            'fullTimeHires' => array_sum($fullTimeHires),
+            'partTimeHires' => array_sum($partTimeHires),
+            'totalHires' => array_sum($totalHires),
+            'noLoadFacultyCount' => array_sum($noLoadFacultyCount),
+        ],
+    ];
+}
+
+/**
+ * Normalize hiring rows for dashboard widgets and analytics.
+ *
+ * @param list<array<string,mixed>> $departments
+ * @param list<array{uid:string,name:string}> $departmentOptions
+ * @return array<string,mixed>
+ */
+function buildHiringDashboardPayload(
+    array $departments,
+    ?string $selectedDepartmentId = null,
+    array $departmentOptions = []
+): array {
+    $totalFullTime = 0;
+    $totalPartTime = 0;
+    foreach ($departments as $row) {
+        $totalFullTime += (int) ($row['fullTimeHiresRecommended'] ?? 0);
+        $totalPartTime += (int) ($row['partTimeHiresRecommended'] ?? 0);
+    }
+
+    return [
+        'selectedDepartmentId' => $selectedDepartmentId !== null && $selectedDepartmentId !== ''
+            ? $selectedDepartmentId
+            : null,
+        'departmentOptions' => $departmentOptions,
+        'departments' => $departments,
+        'totalFullTimeHiresRecommended' => $totalFullTime,
+        'totalPartTimeHiresRecommended' => $totalPartTime,
+        'totalHiresRecommended' => $totalFullTime + $totalPartTime,
+        'analytics' => buildHiringAnalytics($departments),
+    ];
+}
+
+/**
+ * @return list<array<string,mixed>>
+ */
+function computeAllDepartmentsHiringRecommendations(): array
+{
+    require_once __DIR__ . '/Department.php';
+
+    $rows = [];
+    foreach (fetchDepartments() as $department) {
+        $rec = computeDepartmentHiringRecommendation((string) $department['uid']);
+        $rec['departmentName'] = (string) $department['name'];
+        $rows[] = $rec;
+    }
+
+    return $rows;
 }
 
 function pickOfferingsInLoadWindow(
@@ -578,7 +786,12 @@ function parseFacultyLoadCommand(string $raw): array
 /**
  * @return array<string,mixed>|null
  */
-function findSubjectByCodeForLoad(string $code, ?string $departmentId = null): ?array
+/**
+ * Every catalog row that shares this code (imports/curricula can create duplicates).
+ *
+ * @return list<array<string,mixed>>
+ */
+function findSubjectsByCodeForLoad(string $code, ?string $departmentId = null): array
 {
     $code = strtoupper(trim($code));
     $sql = subjectSelectSql() . ' WHERE UPPER(REPLACE(s.code, \' \', \'\')) = UPPER(REPLACE(:code, \' \', \'\'))';
@@ -591,11 +804,22 @@ function findSubjectByCodeForLoad(string $code, ?string $departmentId = null): ?
         $params[':departmentId'] = $departmentId;
         $params[':departmentIdServe'] = $departmentId;
     }
-    $sql .= ' ORDER BY s.status ASC, s.curriculumYear DESC LIMIT 1';
+    $sql .= ' ORDER BY s.status ASC, s.curriculumYear DESC';
     $stmt = db()->prepare($sql);
     $stmt->execute($params);
-    $row = $stmt->fetch();
-    return $row ? mapSubjectRow($row) : null;
+    $out = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $out[] = mapSubjectRow($row);
+    }
+
+    return $out;
+}
+
+function findSubjectByCodeForLoad(string $code, ?string $departmentId = null): ?array
+{
+    $all = findSubjectsByCodeForLoad($code, $departmentId);
+
+    return $all[0] ?? null;
 }
 
 /**
@@ -834,9 +1058,18 @@ function enrichOfferingForLoadPreview(array $offering, ?array $subject = null): 
         $scheduleSummary[] = $m['day'] . ' ' . $m['startTime'] . '–' . $m['endTime'] . $roomPart;
     }
 
+    $yearLevel = '';
+    foreach ($offering['rows'] ?? [] as $row) {
+        $yearLevel = trim((string) ($row['yearLevel'] ?? $row['subjectYearLevel'] ?? ''));
+        if ($yearLevel !== '') {
+            break;
+        }
+    }
+
     return [
         'offeringKey' => resolveLoadOfferingKey($subject, $offering),
         'blockLabel' => (string) ($offering['label'] ?? ''),
+        'yearLevel' => $yearLevel,
         'subjectId' => $subject !== null ? (string) ($subject['uid'] ?? '') : '',
         'subjectCode' => $subject !== null ? (string) ($subject['code'] ?? '') : '',
         'subjectTitle' => $subject !== null ? (string) ($subject['title'] ?? '') : '',
@@ -896,23 +1129,13 @@ function currentFacultyLoadForTerm(string $facultyId, int $academicYear, string 
  * @param list<array<string,mixed>> $offerings
  * @return array{selected:list<array<string,mixed>>,assignedLoad:float,assignedContactHours:float,suggestedKeys:list<string>}
  */
-function pickOfferingsGreedyForGap(
-    array $offerings,
+function packOfferingsGreedyInOrder(
+    array $sorted,
     float $loadGap,
     string $facultyId,
     int $academicYear,
     string $semester
 ): array {
-    $sorted = $offerings;
-    usort($sorted, static function (array $a, array $b): int {
-        $loadCmp = ($b['load'] ?? 0) <=> ($a['load'] ?? 0);
-        if ($loadCmp !== 0) {
-            return $loadCmp;
-        }
-
-        return strcmp((string) ($a['blockLabel'] ?? ''), (string) ($b['blockLabel'] ?? ''));
-    });
-
     $pendingBusy = [];
     $selected = [];
     $assignedLoad = 0.0;
@@ -951,6 +1174,56 @@ function pickOfferingsGreedyForGap(
         'assignedContactHours' => round($assignedContactHours, 2),
         'suggestedKeys' => array_map(static fn (array $o): string => (string) ($o['offeringKey'] ?? ''), $selected),
     ];
+}
+
+function pickOfferingsGreedyForGap(
+    array $offerings,
+    float $loadGap,
+    string $facultyId,
+    int $academicYear,
+    string $semester
+): array {
+    $byLoadDesc = $offerings;
+    usort($byLoadDesc, static function (array $a, array $b): int {
+        $loadCmp = ($b['load'] ?? 0) <=> ($a['load'] ?? 0);
+        if ($loadCmp !== 0) {
+            return $loadCmp;
+        }
+
+        return strcmp((string) ($a['blockLabel'] ?? ''), (string) ($b['blockLabel'] ?? ''));
+    });
+    $byLoadAsc = array_reverse($byLoadDesc);
+    $byMeetingsAsc = $offerings;
+    usort($byMeetingsAsc, static function (array $a, array $b): int {
+        $meetCmp = count($a['rows'] ?? []) <=> count($b['rows'] ?? []);
+        if ($meetCmp !== 0) {
+            return $meetCmp;
+        }
+        $loadCmp = ($a['load'] ?? 0) <=> ($b['load'] ?? 0);
+        if ($loadCmp !== 0) {
+            return $loadCmp;
+        }
+
+        return strcmp((string) ($a['blockLabel'] ?? ''), (string) ($b['blockLabel'] ?? ''));
+    });
+
+    $best = [
+        'selected' => [],
+        'assignedLoad' => 0.0,
+        'assignedContactHours' => 0.0,
+        'suggestedKeys' => [],
+    ];
+    foreach ([$byLoadDesc, $byLoadAsc, $byMeetingsAsc] as $sorted) {
+        $try = packOfferingsGreedyInOrder($sorted, $loadGap, $facultyId, $academicYear, $semester);
+        if ($try['assignedLoad'] + 1e-9 >= $loadGap) {
+            return $try;
+        }
+        if ($try['assignedLoad'] > $best['assignedLoad'] + 1e-9) {
+            $best = $try;
+        }
+    }
+
+    return $best;
 }
 
 /**
@@ -1033,6 +1306,32 @@ function pickOfferingsGreedyForWindow(
         'assignedLoad' => round($bestLoad, 4),
         'assignedContactHours' => round($bestContact, 2),
         'suggestedKeys' => array_map(static fn (array $o): string => (string) ($o['offeringKey'] ?? ''), $bestSelected),
+    ];
+}
+
+/**
+ * @param list<array<string,mixed>> $selected
+ * @return array{selected:list<array<string,mixed>>,assignedLoad:float,assignedContactHours:float,suggestedKeys:list<string>}
+ */
+function suggestionFromSelectedOfferings(array $selected): array
+{
+    $assignedLoad = 0.0;
+    $assignedContactHours = 0.0;
+    $keys = [];
+    foreach ($selected as $offering) {
+        $assignedLoad += (float) ($offering['load'] ?? 0);
+        $assignedContactHours += (float) ($offering['contactHours'] ?? 0);
+        $key = trim((string) ($offering['offeringKey'] ?? ''));
+        if ($key !== '') {
+            $keys[] = $key;
+        }
+    }
+
+    return [
+        'selected' => array_values($selected),
+        'assignedLoad' => round($assignedLoad, 4),
+        'assignedContactHours' => round($assignedContactHours, 2),
+        'suggestedKeys' => $keys,
     ];
 }
 
@@ -1141,6 +1440,21 @@ function suggestOfferingsForLoadTarget(
         }
         if ($try['assignedLoad'] > $best['assignedLoad'] + 1e-9) {
             $best = $try;
+        }
+    }
+
+    // Window pickers require reaching the full target. If TBF is short of that
+    // (e.g. faculty has no load yet and only 3.33 TBF is free), keep the best
+    // conflict-free partial instead of returning nothing.
+    if ($best['assignedLoad'] + 1e-9 < $minAssign) {
+        $partial = pickOfferingsGreedyForGap($offerings, $minAssign, $facultyId, $academicYear, $semester);
+        if ($maxTotalLoad !== null && $partial['selected'] !== []) {
+            $partial = suggestionFromSelectedOfferings(
+                trimSelectedOfferingsToCap($partial['selected'], $currentLoad, $maxTotalLoad)
+            );
+        }
+        if ($partial['assignedLoad'] > $best['assignedLoad'] + 1e-9) {
+            $best = $partial;
         }
     }
 
@@ -1415,6 +1729,80 @@ function removeFacultyLoadOfferingByScheduleId(string $scheduleId): array
 }
 
 /**
+ * Move one faculty meeting to another faculty (same slot; other meetings stay).
+ *
+ * @return array{
+ *   subjectCode:string,
+ *   subjectName:string,
+ *   blockName:string,
+ *   fromFacultyId:string,
+ *   fromFacultyName:string,
+ *   toFacultyId:string,
+ *   toFacultyName:string,
+ *   scheduleIds:list<string>,
+ *   updatedMeetings:int,
+ *   day:string,
+ *   startTime:string,
+ *   endTime:string
+ * }
+ */
+function reassignFacultyLoadOfferingByScheduleId(string $scheduleId, string $newFacultyId): array
+{
+    $scheduleId = trim($scheduleId);
+    $newFacultyId = trim($newFacultyId);
+    if ($scheduleId === '') {
+        throw new InvalidArgumentException('scheduleId is required.');
+    }
+    if ($newFacultyId === '') {
+        throw new InvalidArgumentException('Select a faculty to receive this meeting.');
+    }
+
+    $seed = fetchScheduleById($scheduleId);
+    if ($seed === null) {
+        throw new InvalidArgumentException('Schedule not found.');
+    }
+
+    $fromFacultyId = trim((string) ($seed['facultyId'] ?? ''));
+    if ($fromFacultyId === '') {
+        throw new InvalidArgumentException('This meeting is already unassigned (TBF). Assign it from TBF instead.');
+    }
+    if ($fromFacultyId === $newFacultyId) {
+        throw new InvalidArgumentException('This meeting is already assigned to that faculty.');
+    }
+
+    $toUser = function_exists('findUserById') ? findUserById($newFacultyId) : null;
+    if ($toUser === null) {
+        throw new InvalidArgumentException('Selected faculty was not found.');
+    }
+    if (strcasecmp((string) ($toUser['role'] ?? ''), 'Faculty') !== 0) {
+        throw new InvalidArgumentException('Selected user is not faculty.');
+    }
+    if (strcasecmp((string) ($toUser['status'] ?? ''), 'Active') !== 0) {
+        throw new InvalidArgumentException('Selected faculty is not active.');
+    }
+
+    $updated = assignFacultyToScheduleIds([(string) $seed['uid']], $newFacultyId);
+    $toName = trim((string) ($toUser['firstName'] ?? '') . ' ' . (string) ($toUser['lastName'] ?? ''));
+
+    return [
+        'subjectCode' => (string) ($seed['subjectCode'] ?? ''),
+        'subjectName' => (string) ($seed['subjectName'] ?? ''),
+        'blockName' => trim((string) ($seed['blockName'] ?? '')) !== ''
+            ? (string) $seed['blockName']
+            : 'Offering',
+        'fromFacultyId' => $fromFacultyId,
+        'fromFacultyName' => (string) ($seed['facultyName'] ?? $seed['instructor'] ?? ''),
+        'toFacultyId' => $newFacultyId,
+        'toFacultyName' => $toName,
+        'scheduleIds' => [(string) $seed['uid']],
+        'updatedMeetings' => $updated,
+        'day' => (string) ($seed['day'] ?? ''),
+        'startTime' => substr((string) ($seed['startTime'] ?? ''), 0, 5),
+        'endTime' => substr((string) ($seed['endTime'] ?? ''), 0, 5),
+    ];
+}
+
+/**
  * Subject IDs this faculty already teaches in the term (already distributed load).
  *
  * @return array<string,true>
@@ -1633,8 +2021,17 @@ function inventoryTbfOfferingsForFaculty(
     string $departmentId,
     int $academicYear,
     string $semester,
-    ?string $subjectId = null
+    string|array|null $subjectId = null
 ): array {
+    $wantedIds = [];
+    $ids = is_array($subjectId) ? $subjectId : [$subjectId];
+    foreach ($ids as $id) {
+        $id = trim((string) ($id ?? ''));
+        if ($id !== '') {
+            $wantedIds[$id] = true;
+        }
+    }
+
     $tbfRows = fetchDeanFacultySchedules(SCHEDULE_INSTRUCTOR_TBF, null);
     $bySubject = [];
     foreach ($tbfRows as $row) {
@@ -1648,7 +2045,7 @@ function inventoryTbfOfferingsForFaculty(
         if ($sid === '') {
             continue;
         }
-        if ($subjectId !== null && $subjectId !== '' && $sid !== $subjectId) {
+        if ($wantedIds !== [] && !isset($wantedIds[$sid])) {
             continue;
         }
         $bySubject[$sid][] = $row;
@@ -1719,24 +2116,29 @@ function formatNoAvailableScheduleMessage(
     $free = number_format((float) ($inventory['freeLoad'] ?? 0), 2);
     $blocked = (int) ($inventory['blockedCount'] ?? 0);
     $reasons = $inventory['reasons'] ?? [];
+    $totalLoad = (float) ($inventory['totalLoad'] ?? 0);
+    $freeLoad = (float) ($inventory['freeLoad'] ?? 0);
 
-    $msg = 'No available schedule for ' . $facultyName . '.';
-    if ((float) ($inventory['totalLoad'] ?? 0) + 1e-9 >= $targetLoad
-        && (float) ($inventory['freeLoad'] ?? 0) <= 1e-9
-    ) {
-        $msg .= sprintf(
-            ' There is %s TBF load (more than the %s target), but every offering conflicts.',
-            $total,
-            $target
+    if ($totalLoad <= 1e-9) {
+        $msg = sprintf(
+            'No undistributed (TBF) offerings are available in your department this term, so a load cannot be assigned to %s yet.',
+            $facultyName
         );
-    } elseif ((float) ($inventory['totalLoad'] ?? 0) <= 1e-9) {
-        $msg .= ' There are no undistributed (TBF) offerings for your department this term.';
-    } else {
-        $msg .= sprintf(
-            ' Conflict-free TBF load is %s; listed TBF load is %s (target %s). %d offering(s) conflict.',
-            $free,
+    } elseif ($freeLoad <= 1e-9) {
+        $msg = sprintf(
+            'Every TBF offering conflicts for %s this term. Listed TBF load is %s (target %s). %d offering(s) conflict.',
+            $facultyName,
             $total,
             $target,
+            $blocked
+        );
+    } else {
+        $msg = sprintf(
+            'Not enough conflict-free TBF offerings to reach %s load for %s this term. Only %s conflict-free TBF load is available (listed TBF %s). %d offering(s) conflict.',
+            $target,
+            $facultyName,
+            $free,
+            $total,
             $blocked
         );
     }
@@ -2069,7 +2471,13 @@ function planFacultyLoadAssignment(
         );
     }
 
-    $maxTotalLoad = maxTotalLoadForAssignment($targetTotal, $currentLoadValue, $loadMode, $loadGap);
+    $maxTotalLoad = maxTotalLoadForAssignment(
+        $targetTotal,
+        $currentLoadValue,
+        $loadMode,
+        $loadGap,
+        $employmentType
+    );
 
     $subjectPickedRandomly = false;
 
@@ -2079,18 +2487,28 @@ function planFacultyLoadAssignment(
     /** @var list<array{subject:array<string,mixed>,offerings:list<array<string,mixed>>,availableCount:int}> $subjectCandidates */
     $subjectCandidates = [];
     $primarySubject = null;
+    /** @var list<array<string,mixed>> $codeSubjects */
+    $codeSubjects = $subjectCode !== ''
+        ? findSubjectsByCodeForLoad($subjectCode, $departmentId)
+        : [];
+    $inventorySubjectIds = array_values(array_filter(array_map(
+        static fn (array $s): string => trim((string) ($s['uid'] ?? '')),
+        $codeSubjects
+    )));
     $hasPickedKeys = $selectedOfferingKeys !== null && $selectedOfferingKeys !== [];
 
     if ($subjectCode !== '' && !$hasPickedKeys) {
-        $primarySubject = findSubjectByCodeForLoad($subjectCode, $departmentId);
-        if ($primarySubject === null) {
+        if ($codeSubjects === []) {
             throw new InvalidArgumentException('Subject not found: ' . $subjectCode);
         }
-        $rawOfferings = listTbfSubjectOfferings((string) $primarySubject['uid'], $academicYear, $semester);
-        foreach ($rawOfferings as $offering) {
-            $enriched = enrichOfferingForLoadPreview($offering, $primarySubject);
-            if (facultyCanTakeOffering((string) $selected['uid'], $offering, $academicYear, $semester)) {
-                $allOfferings[] = $enriched;
+        $primarySubject = $codeSubjects[0];
+        foreach ($codeSubjects as $subj) {
+            $rawOfferings = listTbfSubjectOfferings((string) $subj['uid'], $academicYear, $semester);
+            foreach ($rawOfferings as $offering) {
+                $enriched = enrichOfferingForLoadPreview($offering, $subj);
+                if (facultyCanTakeOffering((string) $selected['uid'], $offering, $academicYear, $semester)) {
+                    $allOfferings[] = $enriched;
+                }
             }
         }
         if ($allOfferings === []) {
@@ -2099,7 +2517,7 @@ function planFacultyLoadAssignment(
                 $departmentId,
                 $academicYear,
                 $semester,
-                (string) $primarySubject['uid']
+                $inventorySubjectIds !== [] ? $inventorySubjectIds : null
             );
             throw new InvalidArgumentException(
                 formatNoAvailableScheduleMessage($inventory, $selected['fullName'], $loadGap)
@@ -2237,6 +2655,32 @@ function planFacultyLoadAssignment(
         );
     }
 
+    if ($chosenOfferings === [] && $allOfferings !== []) {
+        $fallback = pickOfferingsGreedyForGap(
+            $allOfferings,
+            $loadGap,
+            (string) $selected['uid'],
+            $academicYear,
+            $semester
+        );
+        $chosenOfferings = trimSelectedOfferingsToCap(
+            $fallback['selected'],
+            $currentLoadValue,
+            $maxTotalLoad
+        );
+        $suggestedKeys = array_values(array_filter(array_map(
+            static fn (array $o): string => (string) ($o['offeringKey'] ?? ''),
+            $chosenOfferings
+        )));
+        foreach ($allOfferings as $i => $offering) {
+            $allOfferings[$i]['suggested'] = in_array(
+                (string) ($offering['offeringKey'] ?? ''),
+                $suggestedKeys,
+                true
+            );
+        }
+    }
+
     $alreadyHasLoad = $currentLoadValue > 0.001;
     if ($chosenOfferings === [] && ($apply || !$alreadyHasLoad)) {
         $inventory = inventoryTbfOfferingsForFaculty(
@@ -2244,9 +2688,11 @@ function planFacultyLoadAssignment(
             $departmentId,
             $academicYear,
             $semester,
-            $subjectCode !== '' && $primarySubject !== null
-                ? (string) $primarySubject['uid']
-                : null
+            $inventorySubjectIds !== []
+                ? $inventorySubjectIds
+                : ($subjectCode !== '' && $primarySubject !== null
+                    ? (string) $primarySubject['uid']
+                    : null)
         );
         throw new InvalidArgumentException(
             formatNoAvailableScheduleMessage($inventory, $selected['fullName'], $loadGap)
@@ -2318,9 +2764,11 @@ function planFacultyLoadAssignment(
             $departmentId,
             $academicYear,
             $semester,
-            $subjectCode !== '' && $primarySubject !== null
-                ? (string) $primarySubject['uid']
-                : null
+            $inventorySubjectIds !== []
+                ? $inventorySubjectIds
+                : ($subjectCode !== '' && $primarySubject !== null
+                    ? (string) $primarySubject['uid']
+                    : null)
         );
         if ($apply || !$alreadyHasLoad) {
             throw new InvalidArgumentException(
@@ -2340,9 +2788,11 @@ function planFacultyLoadAssignment(
             $departmentId,
             $academicYear,
             $semester,
-            $subjectCode !== '' && $primarySubject !== null
-                ? (string) $primarySubject['uid']
-                : null
+            $inventorySubjectIds !== []
+                ? $inventorySubjectIds
+                : ($subjectCode !== '' && $primarySubject !== null
+                    ? (string) $primarySubject['uid']
+                    : null)
         );
         $shortageNotice = formatLoadShortageNotice(
             $inventory,

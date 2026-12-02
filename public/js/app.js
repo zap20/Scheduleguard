@@ -4,59 +4,26 @@
   const Api = window.ScheduleGuardApi;
   const root = document.getElementById("dashboard-root");
   const alertEl = document.getElementById("dash-alert");
-  const navEl = document.getElementById("role-nav");
-  const logoutBtn = document.getElementById("logout-btn");
+  const titleEl = document.getElementById("dash-title");
+  const blurbEl = document.getElementById("dash-blurb");
+  const eyebrowEl = document.getElementById("dash-eyebrow");
 
-  const NAV = {
-    Faculty: [
-      { href: "faculty-schedule.html", label: "Faculty schedule" },
-      { href: "attendance-faculty.html", label: "My attendance" },
-    ],
-    Student: [
-      { href: "student-schedule.html", label: "Student schedule" },
-      { href: "student-blocks.html", label: "Blocking status" },
-    ],
-    Dean: [
-      { href: "curriculum.html", label: "Subjects" },
-      { href: "rooms.html", label: "Rooms" },
-      { href: "student-schedule-dean.html", label: "Schedules" },
-      { href: "users.html", label: "Users" },
-      { href: "blocking.html", label: "Blocking" },
-      { href: "audit.html", label: "Audit" },
-    ],
-    HR: [
-      { href: "users.html", label: "Users" },
-      { href: "attendance-hr.html", label: "Attendance review" },
-      { href: "blocking.html", label: "Blocking list" },
-    ],
-    ProgramHead: [
-      { href: "enrollment.html", label: "Class blocks / Enrollment" },
-      { href: "blocking.html", label: "Blocking" },
-    ],
-  };
+  const PERIODS = [
+    ["daily", "Daily"],
+    ["weekly", "Weekly"],
+    ["monthly", "Monthly"],
+    ["semester", "Semester"],
+    ["year", "Year"],
+  ];
+  const STATUS_TONES = { Present: "teal", Late: "amber", Absent: "red" };
+  const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-  const BLURBS = {
-    Faculty: "Your attendance snapshot and confirmed teaching load.",
-    Student: "Clearance status and classes distributed to you.",
-    Dean: "Attendance oversight and schedule conflict alerts.",
-    HR: "Campus-wide faculty attendance at a glance.",
-    ProgramHead: "Pending enrollments, blocks, and distribution progress.",
-  };
-
-  const charts = [];
   let selectedPeriod = "monthly";
+  let hrSelectedDepartmentId = "";
   let currentRole = null;
+  let requestId = 0;
 
-  function clearCharts() {
-    while (charts.length) {
-      const chart = charts.pop();
-      try {
-        chart.destroy();
-      } catch (e) {
-        /* ignore */
-      }
-    }
-  }
+  /* ---------- formatting ---------- */
 
   function escapeHtml(value) {
     return String(value ?? "")
@@ -66,696 +33,809 @@
       .replace(/"/g, "&quot;");
   }
 
-  function showError(message) {
-    alertEl.textContent = message;
-    alertEl.classList.add("show");
+  function num(value) {
+    const n = Number(value);
+    return Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "0";
   }
 
-  function renderNav(role) {
-    navEl.innerHTML = "";
-    (NAV[role] || []).forEach(function (link) {
-      const a = document.createElement("a");
-      a.href = link.href;
-      a.textContent = link.label;
-      navEl.appendChild(a);
+  function plural(count, one, many) {
+    return num(count) + " " + (Number(count) === 1 ? one : many || one + "s");
+  }
+
+  function percent(part, total) {
+    return total > 0 ? Math.round((part / total) * 100) + "%" : "–";
+  }
+
+  function greeting(name) {
+    const hour = new Date().getHours();
+    const part = hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening";
+    return "Good " + part + ", " + name;
+  }
+
+  function todayLabel() {
+    return new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  }
+
+  function timeRange(row) {
+    return row.startTime + "–" + row.endTime;
+  }
+
+  function joinParts(parts) {
+    return parts
+      .filter(function (p) {
+        return p != null && String(p).trim() !== "";
+      })
+      .join(" · ");
+  }
+
+  function scanTime(value) {
+    const date = new Date(String(value || "").replace(" ", "T"));
+    if (Number.isNaN(date.getTime())) return String(value || "");
+    return date.toLocaleString("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
     });
   }
 
-  function widget(title, bodyHtml, footerHref, footerLabel, extraClass) {
+  /* ---------- shared pieces (title, sub and label arguments are escaped here) ---------- */
+
+  function setHeader(eyebrow, title, blurb) {
+    eyebrowEl.textContent = eyebrow;
+    titleEl.textContent = title;
+    blurbEl.textContent = blurb;
+  }
+
+  function link(href, label, className) {
     return (
-      '<article class="dash-card ' +
-      (extraClass || "") +
-      '">' +
-      "<h3>" +
-      escapeHtml(title) +
-      "</h3>" +
-      '<div class="dash-card-body">' +
-      bodyHtml +
-      "</div>" +
-      (footerHref
-        ? '<a class="dash-card-link" href="' +
-          escapeHtml(footerHref) +
-          '">' +
-          escapeHtml(footerLabel || "Open full view") +
-          " →</a>"
-        : "") +
-      "</article>"
+      '<a href="' + escapeHtml(href) + '"' + (className ? ' class="' + className + '"' : "") + ">" +
+      escapeHtml(label) +
+      "</a>"
     );
   }
 
-  function listPreview(items, emptyText, lineFn) {
-    if (!items || !items.length) {
-      return '<p class="dash-empty">' + escapeHtml(emptyText) + "</p>";
+  function empty(text) {
+    return '<p class="db-empty">' + escapeHtml(text) + "</p>";
+  }
+
+  function card(options) {
+    return (
+      '<section class="db-card"><div class="db-card__head"><div><h2>' +
+      escapeHtml(options.title) +
+      "</h2>" +
+      (options.sub ? '<p class="db-sub">' + escapeHtml(options.sub) + "</p>" : "") +
+      "</div>" +
+      (options.action || "") +
+      "</div>" +
+      options.body +
+      (options.foot ? '<div class="db-card__foot">' + options.foot + "</div>" : "") +
+      "</section>"
+    );
+  }
+
+  function tile(label, value, note, tone) {
+    return (
+      '<div class="db-tile ' + (tone || "") + '"><span class="db-tile__label">' +
+      escapeHtml(label) +
+      '</span><span class="db-tile__value">' +
+      escapeHtml(value) +
+      '</span><span class="db-tile__note">' +
+      escapeHtml(note) +
+      "</span></div>"
+    );
+  }
+
+  function statBox(label, value) {
+    return (
+      '<div class="db-stat db-stat--box"><span>' + escapeHtml(label) + "</span><strong>" +
+      num(value) +
+      "</strong></div>"
+    );
+  }
+
+  /** One segmented bar plus its legend. items: [{label, value, tone, note}] */
+  function stackedBar(items) {
+    const summary = items
+      .map(function (i) {
+        return i.label + " " + num(i.value);
+      })
+      .join(", ");
+    return (
+      '<div class="db-stack" role="img" aria-label="' + escapeHtml(summary) + '">' +
+      items
+        .filter(function (i) {
+          return Number(i.value) > 0;
+        })
+        .map(function (i) {
+          return '<span class="tone-' + i.tone + '" style="--n:' + Number(i.value) + '"></span>';
+        })
+        .join("") +
+      '</div><div class="db-stats">' +
+      items
+        .map(function (i) {
+          return (
+            '<div class="db-stat"><span class="db-key tone-' + i.tone + '">' +
+            escapeHtml(i.label) +
+            "</span><strong>" +
+            num(i.value) +
+            "</strong>" +
+            (i.note ? "<span>" + escapeHtml(i.note) + "</span>" : "") +
+            "</div>"
+          );
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+
+  function table(columns, rows) {
+    function cellClass(c) {
+      return c.className ? ' class="' + c.className + '"' : "";
     }
     return (
-      "<ul class=\"dash-list\">" +
-      items
-        .map(function (item) {
-          return "<li>" + lineFn(item) + "</li>";
+      '<div class="db-scroll"><table class="db-table"><thead><tr>' +
+      columns
+        .map(function (c) {
+          return '<th scope="col"' + cellClass(c) + ">" + escapeHtml(c.label) + "</th>";
+        })
+        .join("") +
+      "</tr></thead><tbody>" +
+      rows
+        .map(function (row) {
+          return (
+            "<tr>" +
+            columns
+              .map(function (c) {
+                return "<td" + cellClass(c) + ">" + c.render(row) + "</td>";
+              })
+              .join("") +
+            "</tr>"
+          );
+        })
+        .join("") +
+      "</tbody></table></div>"
+    );
+  }
+
+  function numberColumn(label, key) {
+    return {
+      label: label,
+      className: "is-num",
+      render: function (row) {
+        return num(row[key]);
+      },
+    };
+  }
+
+  function subjectCell(row) {
+    const code = row.subjectCode || row.subjectName;
+    return (
+      "<strong>" + escapeHtml(code) + "</strong>" +
+      (row.subjectName && row.subjectName !== code
+        ? ' <span class="db-muted">' + escapeHtml(row.subjectName) + "</span>"
+        : "")
+    );
+  }
+
+  function lines(rows) {
+    return (
+      '<ul class="db-list">' +
+      rows
+        .map(function (r) {
+          return (
+            "<li><span>" + escapeHtml(r[0]) + "</span><strong" +
+            (r[2] ? ' class="' + r[2] + '"' : "") +
+            ">" +
+            escapeHtml(r[1]) +
+            "</strong></li>"
+          );
         })
         .join("") +
       "</ul>"
     );
   }
 
-  function metric(label, value) {
-    return (
-      '<div class="dash-metric"><span class="dash-metric-value">' +
-      escapeHtml(String(value)) +
-      '</span><span class="dash-metric-label">' +
-      escapeHtml(label) +
-      "</span></div>"
-    );
+  /* ---------- attendance (Faculty, Dean, HR) ---------- */
+
+  function statusItems(chart) {
+    const values = (chart && chart.values) || [];
+    return ((chart && chart.labels) || []).map(function (label, i) {
+      return { label: label, value: values[i] || 0, tone: STATUS_TONES[label] || "navy" };
+    });
   }
 
-  function shortcutButtons(shortcuts) {
+  function presentCount(chart) {
+    const item = statusItems(chart).find(function (i) {
+      return i.label === "Present";
+    });
+    return item ? Number(item.value) : 0;
+  }
+
+  function periodButtons(active) {
     return (
-      '<div class="dash-shortcuts">' +
-      shortcuts
-        .map(function (s) {
-          return (
-            '<a class="btn ' +
-            (s.tone === "primary" ? "" : "btn-secondary") +
-            '" style="width:auto;min-width:0" href="' +
-            escapeHtml(s.href) +
-            '">' +
-            escapeHtml(s.label) +
-            "</a>"
-          );
-        })
-        .join("") +
+      '<div class="db-seg" role="group" aria-label="Attendance period">' +
+      PERIODS.map(function (p) {
+        return (
+          '<button type="button" data-period="' + p[0] + '" aria-pressed="' +
+          (p[0] === active ? "true" : "false") +
+          '">' +
+          p[1] +
+          "</button>"
+        );
+      }).join("") +
       "</div>"
     );
   }
 
-  function makeChart(canvasId, config) {
-    const el = document.getElementById(canvasId);
-    if (!el || typeof Chart === "undefined") return;
-    charts.push(
-      new Chart(el, {
-        ...config,
-        options: Object.assign(
-          {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: { legend: { position: "bottom" } },
-          },
-          config.options || {}
-        ),
-      })
-    );
-  }
-
-  function periodFilterBar(activePeriod, periodMeta) {
-    const options = [
-      { id: "daily", label: "Daily" },
-      { id: "weekly", label: "Weekly" },
-      { id: "monthly", label: "Monthly" },
-      { id: "semester", label: "Semester" },
-      { id: "year", label: "Year" },
-    ];
-    const range =
-      periodMeta && periodMeta.dateFrom && periodMeta.dateTo
-        ? periodMeta.dateFrom === periodMeta.dateTo
-          ? periodMeta.dateFrom
-          : periodMeta.dateFrom + " → " + periodMeta.dateTo
-        : "";
-
+  function rankList(title, rows, emptyText, hoursKey, noteFn) {
     return (
-      '<div class="period-filter-bar">' +
-      '<div class="period-filter-tabs" role="tablist" aria-label="Attendance period">' +
-      options
-        .map(function (opt) {
-          const active = opt.id === activePeriod ? " is-active" : "";
-          return (
-            '<button type="button" class="period-filter-tab' +
-            active +
-            '" data-period="' +
-            escapeHtml(opt.id) +
-            '" role="tab" aria-selected="' +
-            (opt.id === activePeriod ? "true" : "false") +
-            '">' +
-            escapeHtml(opt.label) +
-            "</button>"
-          );
-        })
-        .join("") +
-      "</div>" +
-      '<span class="period-filter-label">' +
-      escapeHtml((periodMeta && periodMeta.label) || "") +
-      (range ? " · " + escapeHtml(range) : "") +
-      "</span>" +
+      "<div><h3>" + escapeHtml(title) + "</h3>" +
+      (rows.length
+        ? '<ul class="db-list">' +
+          rows
+            .map(function (row) {
+              return (
+                "<li><span>" + escapeHtml(row.rank) + ". " + escapeHtml(row.faculty.fullName) +
+                "<small>" + escapeHtml(joinParts([row.faculty.email, noteFn(row)])) + "</small></span>" +
+                "<strong>" + num(row[hoursKey]) + " hrs</strong></li>"
+              );
+            })
+            .join("") +
+          "</ul>"
+        : empty(emptyText)) +
       "</div>"
     );
   }
 
-  function bindPeriodFilters() {
+  function attendanceCard(d, action) {
+    const period = d.period || {};
+    const chart = d.attendanceChart || { labels: [], values: [], total: 0 };
+    const grace = d.graceMinutes != null ? d.graceMinutes : 20;
+    return card({
+      title: "Attendance",
+      sub: joinParts([period.label, plural(chart.total, "scan"), grace + "-minute grace"]),
+      action: action,
+      body:
+        periodButtons(period.period || selectedPeriod) +
+        (chart.total > 0 ? stackedBar(statusItems(chart)) : empty("No attendance scans in this period.")) +
+        '<div class="db-cols">' +
+        rankList("Most absent hours", d.topAbsent || [], "No absences in this period.", "absentHours", function (r) {
+          return num(r.lateHours) + " hrs late";
+        }) +
+        rankList("Most present hours", d.topPresent || [], "No present records in this period.", "presentHours", function (r) {
+          return plural(r.presentCount, "scan");
+        }) +
+        "</div>",
+    });
+  }
+
+  function bindPeriodButtons() {
     root.querySelectorAll("[data-period]").forEach(function (btn) {
       btn.addEventListener("click", function () {
-        const next = btn.getAttribute("data-period") || "monthly";
+        const next = btn.getAttribute("data-period");
         if (next === selectedPeriod) return;
-        selectedPeriod = next;
-        loadDashboard(selectedPeriod);
+        reload(next, '[data-period="' + next + '"]');
       });
     });
   }
 
-  function renderFaculty(d) {
-    root.innerHTML =
-      widget(
-        "Attendance status",
-        metric("Scans on record", d.attendance.total) +
-          '<div class="chart-wrap"><canvas id="chart-attendance"></canvas></div>' +
-          listPreview(
-            d.attendance.recent,
-            "No attendance scans yet.",
-            function (row) {
-              return (
-                "<strong>" +
-                escapeHtml(row.subjectName) +
-                "</strong> — " +
-                escapeHtml(row.status)
-              );
-            }
-          ),
-        d.attendance.href,
-        "Open attendance view"
-      ) +
-      widget(
-        "My schedule",
-        metric("Confirmed classes", d.schedule.total) +
-          listPreview(
-            d.schedule.preview,
-            "No confirmed teaching assignments.",
-            function (row) {
-              return (
-                "<strong>" +
-                escapeHtml(row.subjectCode || row.subjectName) +
-                "</strong><br><span class=\"cell-muted\">" +
-                escapeHtml(row.blockName ? row.blockName + " · " : "") +
-                escapeHtml(row.day) +
-                " " +
-                escapeHtml(row.startTime) +
-                "–" +
-                escapeHtml(row.endTime) +
-                " · " +
-                escapeHtml(row.roomLabel) +
-                "</span>"
-              );
-            }
-          ),
-        d.schedule.href,
-        "Open teaching schedule"
-      );
+  /* ---------- Faculty ---------- */
 
-    makeChart("chart-attendance", {
-      type: "doughnut",
-      data: {
-        labels: d.attendance.byStatus.labels,
-        datasets: [
-          {
-            data: d.attendance.byStatus.values,
-            backgroundColor: ["#067647", "#d97706", "#b42318", "#64748b"],
-          },
-        ],
-      },
-    });
-  }
-
-  function renderStudent(d) {
-    const blocked = !d.blocking.cleared;
-    root.innerHTML =
-      widget(
-        "Blocking status",
-        '<div class="dash-status ' +
-          (blocked ? "is-blocked" : "is-clear") +
-          '">' +
-          escapeHtml(d.blocking.status) +
-          "</div>" +
-          (blocked && d.blocking.reason
-            ? '<p class="dash-reason"><strong>Reason:</strong> ' +
-              escapeHtml(d.blocking.reason) +
-              "</p>"
-            : '<p class="dash-empty">You are cleared for enrollment.</p>'),
-        d.blocking.href,
-        "View blocking details",
-        blocked ? "dash-card-alert" : ""
-      ) +
-      widget(
-        "Finalized schedule",
-        metric("Distributed classes", d.schedule.total) +
-          listPreview(
-            d.schedule.preview,
-            "No distributed classes yet.",
-            function (row) {
-              return (
-                "<strong>" +
-                escapeHtml(row.subjectCode || row.subjectName) +
-                "</strong><br><span class=\"cell-muted\">" +
-                escapeHtml(row.instructor || row.facultyName || "TBF") +
-                (row.blockName ? " · " + escapeHtml(row.blockName) : "") +
-                " · " +
-                escapeHtml(row.day) +
-                " " +
-                escapeHtml(row.startTime) +
-                "–" +
-                escapeHtml(row.endTime) +
-                " · " +
-                escapeHtml(row.roomLabel) +
-                "</span>"
-              );
-            }
-          ),
-        d.schedule.href,
-        "Open my schedule"
-      );
-  }
-
-  function formatHours(value) {
-    const n = Number(value);
-    if (!Number.isFinite(n)) return "0";
-    return n % 1 === 0 ? String(n) : n.toFixed(2);
-  }
-
-  function renderDean(d) {
-    const conflictBanner =
-      d.conflicts.total > 0
-        ? '<div class="conflict-banner">' +
-          "<strong>" +
-          d.conflicts.total +
-          " schedule(s) in conflict</strong> need review before confirmation." +
-          listPreview(d.conflicts.items, "", function (row) {
-            const block =
-              row.blockName && String(row.blockName).trim() !== ""
-                ? String(row.blockName).trim()
-                : "No block";
-            return (
-              "<strong>" +
-              escapeHtml(row.subjectName) +
-              "</strong> — " +
-              escapeHtml(row.facultyName) +
-              " · " +
-              escapeHtml(block) +
-              " · " +
-              escapeHtml(row.day) +
-              " " +
-              escapeHtml(row.startTime) +
-              "–" +
-              escapeHtml(row.endTime)
-            );
-          }) +
-          '<a class="dash-card-link" href="' +
-          escapeHtml(d.conflicts.href) +
-          '">Resolve in schedule management →</a></div>'
-        : '<div class="conflict-banner is-clear">No schedules are currently flagged as conflict.</div>';
-
-    const labels = d.attendanceChart.labels || [];
-    const values = d.attendanceChart.values || [];
-    let statusMetrics = "";
-    for (let i = 0; i < labels.length; i++) {
-      statusMetrics += metric(labels[i], values[i] || 0);
+  /** The class happening now, or the next one within a week. */
+  function nextClass(rows, now) {
+    const minutesNow = now.getHours() * 60 + now.getMinutes();
+    function toMinutes(time) {
+      const parts = String(time).split(":");
+      return Number(parts[0]) * 60 + Number(parts[1]);
     }
+    for (let offset = 0; offset <= 7; offset++) {
+      const day = WEEKDAYS[(now.getDay() + offset) % 7];
+      const candidates = rows
+        .filter(function (r) {
+          if (r.day !== day) return false;
+          if (offset === 0) return toMinutes(r.endTime) > minutesNow;
+          return true;
+        })
+        .sort(function (a, b) {
+          return toMinutes(a.startTime) - toMinutes(b.startTime);
+        });
+      if (!candidates.length) continue;
+      const row = candidates[0];
+      const wait = toMinutes(row.startTime) - minutesNow;
+      let label = "Next class · " + day;
+      if (offset === 0 && wait <= 0) label = "Happening now";
+      else if (offset === 0 && wait < 60) label = "Next class · in " + wait + " min";
+      else if (offset === 0) label = "Next class · today";
+      else if (offset === 1) label = "Next class · tomorrow";
+      return { row: row, label: label };
+    }
+    return null;
+  }
 
-    const topAbsent = d.topAbsent || [];
-    const topPresent = d.topPresent || [];
-    const termLabel = (d.term && d.term.label) || "Current term";
-    const grace = d.graceMinutes != null ? d.graceMinutes : 20;
+  function renderFaculty(d, user) {
+    const now = new Date();
+    const today = WEEKDAYS[now.getDay()];
+    const classes = d.schedule.items || d.schedule.preview || [];
+    const todays = classes.filter(function (r) {
+      return r.day === today;
+    });
+    const next = nextClass(classes, now);
+    const recent = d.attendance.recent || [];
 
-    function facultyRankTable(rows, emptyText, columns) {
-      if (!rows.length) {
-        return '<p class="dash-empty">' + escapeHtml(emptyText) + "</p>";
-      }
-      return (
-        '<div class="table-wrap"><table class="data-table"><thead><tr>' +
-        columns
-          .map(function (c) {
-            return "<th>" + escapeHtml(c.label) + "</th>";
-          })
-          .join("") +
-        "</tr></thead><tbody>" +
-        rows
-          .map(function (row) {
-            return (
-              "<tr>" +
-              columns
-                .map(function (c) {
-                  return "<td>" + c.render(row) + "</td>";
+    setHeader(
+      todayLabel(),
+      greeting(user.firstName),
+      "Your classes today and how your attendance is tracking."
+    );
+
+    const hero = next
+      ? '<section class="db-banner is-hero"><div><span class="db-banner__label">' +
+        escapeHtml(next.label) +
+        "</span><h2>" +
+        escapeHtml(joinParts([next.row.subjectCode, next.row.subjectName])) +
+        "</h2><p>" +
+        escapeHtml(joinParts([next.row.blockName, next.row.day + " " + timeRange(next.row), next.row.roomLabel])) +
+        "</p></div>" +
+        link(d.schedule.href, "View full schedule", "db-btn db-btn--light") +
+        "</section>"
+      : "";
+
+    root.innerHTML =
+      hero +
+      '<div class="db-cols">' +
+      card({
+        title: "Today's classes",
+        sub: plural(d.schedule.total, "class meeting") + " a week this term",
+        body: todays.length
+          ? '<ul class="db-list db-classes">' +
+            todays
+              .map(function (r) {
+                return (
+                  "<li><time>" + escapeHtml(timeRange(r)) + "</time><span>" + subjectCell(r) +
+                  "<small>" + escapeHtml(joinParts([r.blockName, r.roomLabel])) + "</small></span></li>"
+                );
+              })
+              .join("") +
+            "</ul>"
+          : empty(classes.length ? "No classes on " + today + "." : "No teaching assignments yet this term."),
+        foot: link(d.schedule.href, "Open teaching schedule"),
+      }) +
+      card({
+        title: "My attendance",
+        sub: plural(d.attendance.total, "scan") + " on record",
+        body:
+          (d.attendance.byStatus.total > 0 ? stackedBar(statusItems(d.attendance.byStatus)) : "") +
+          (recent.length
+            ? "<div><h3>Recent scans</h3><ul class=\"db-list\">" +
+              recent
+                .map(function (r) {
+                  const tone = { Present: "db-text-ok", Late: "db-text-warn", Absent: "db-text-danger" }[r.status] || "";
+                  return (
+                    "<li><span><strong>" + escapeHtml(r.subjectCode || r.subjectName) + "</strong><small>" +
+                    escapeHtml(scanTime(r.timestamp)) +
+                    '</small></span><span class="' + tone + '">' + escapeHtml(r.status) + "</span></li>"
+                  );
                 })
                 .join("") +
-              "</tr>"
-            );
-          })
-          .join("") +
-        "</tbody></table></div>"
-      );
-    }
+              "</ul></div>"
+            : empty("No attendance scans yet. They appear here after a checker scans your class.")),
+        foot: link(d.attendance.href, "Open attendance view"),
+      }) +
+      "</div>";
+  }
 
-    const absentTable = facultyRankTable(
-      topAbsent,
-      "No absences recorded for " + termLabel + ".",
-      [
-        {
-          label: "#",
-          render: function (row) {
-            return escapeHtml(row.rank);
-          },
-        },
-        {
-          label: "Faculty",
-          render: function (row) {
-            return (
-              '<div class="cell-strong">' +
-              escapeHtml(row.faculty.fullName) +
-              '</div><div class="cell-muted">' +
-              escapeHtml(row.faculty.email) +
-              "</div>"
-            );
-          },
-        },
-        {
-          label: "Absent hrs",
-          render: function (row) {
-            return "<strong>" + escapeHtml(formatHours(row.absentHours)) + "</strong>";
-          },
-        },
-        {
-          label: "Late hrs",
-          render: function (row) {
-            return escapeHtml(formatHours(row.lateHours));
-          },
-        },
-      ]
+  /* ---------- Student ---------- */
+
+  function renderStudent(d, user) {
+    const blocked = !d.blocking.cleared;
+    const rows = d.schedule.preview || [];
+    const total = Number(d.schedule.total) || 0;
+
+    setHeader(
+      todayLabel(),
+      greeting(user.firstName),
+      "Your enrollment clearance and finalized classes."
     );
-
-    const presentTable = facultyRankTable(
-      topPresent,
-      "No present records for " + termLabel + ".",
-      [
-        {
-          label: "#",
-          render: function (row) {
-            return escapeHtml(row.rank);
-          },
-        },
-        {
-          label: "Faculty",
-          render: function (row) {
-            return (
-              '<div class="cell-strong">' +
-              escapeHtml(row.faculty.fullName) +
-              '</div><div class="cell-muted">' +
-              escapeHtml(row.faculty.email) +
-              "</div>"
-            );
-          },
-        },
-        {
-          label: "Present hrs",
-          render: function (row) {
-            return "<strong>" + escapeHtml(formatHours(row.presentHours)) + "</strong>";
-          },
-        },
-        {
-          label: "Scans",
-          render: function (row) {
-            return escapeHtml(row.presentCount);
-          },
-        },
-      ]
-    );
-
-    const periodMeta = d.period || { period: selectedPeriod, label: termLabel };
-    const activePeriod = periodMeta.period || selectedPeriod;
 
     root.innerHTML =
-      '<div class="dash-span-2">' +
-      conflictBanner +
-      "</div>" +
-      widget(
-        "Attendance oversight",
-        periodFilterBar(activePeriod, periodMeta) +
-          '<p class="dash-empty" style="margin-top:0.65rem">' +
-          escapeHtml(String(grace)) +
-          "-min grace · statuses: Present, Late, Absent" +
-          "</p>" +
-          '<div class="dash-metrics-row dash-metrics-row--4">' +
-          metric("Total scans", d.attendanceChart.total) +
-          statusMetrics +
-          "</div>" +
-          '<div class="chart-wrap tall" style="margin-top:0.75rem"><canvas id="chart-attendance"></canvas></div>' +
-          '<div class="analytics-grid" style="margin-top:1rem">' +
-          '<div class="dash-rank-panel">' +
-          '<h4 class="dash-section-title">Top absences</h4>' +
-          '<div class="chart-wrap"><canvas id="chart-top-absent"></canvas></div>' +
-          absentTable +
-          "</div>" +
-          '<div class="dash-rank-panel">' +
-          '<h4 class="dash-section-title">Top present</h4>' +
-          '<div class="chart-wrap"><canvas id="chart-top-present"></canvas></div>' +
-          presentTable +
-          "</div>" +
-          "</div>",
-        null,
-        null,
-        "dash-span-2"
+      '<section class="db-banner ' + (blocked ? "is-danger" : "is-ok") +
+      '"><div><span class="db-banner__label">Blocking status</span><h2>' +
+      (blocked ? "Blocked from enrollment" : "Cleared for enrollment") +
+      "</h2><p>" +
+      (blocked
+        ? d.blocking.reason
+          ? "<strong>Reason:</strong> " + escapeHtml(d.blocking.reason)
+          : "You have an active hold."
+        : "You have no active holds.") +
+      "</p></div>" +
+      link(d.blocking.href, "View blocking details", "db-btn db-btn--outline") +
+      "</section>" +
+      card({
+        title: "Finalized schedule",
+        sub:
+          total > rows.length
+            ? "Showing " + rows.length + " of " + plural(total, "class", "classes")
+            : plural(total, "class", "classes"),
+        action: link(d.schedule.href, "Open my schedule", "db-btn"),
+        body: rows.length
+          ? table(
+              [
+                { label: "Day", render: function (r) { return "<strong>" + escapeHtml(r.day) + "</strong>"; } },
+                { label: "Time", className: "is-nowrap", render: function (r) { return escapeHtml(timeRange(r)); } },
+                { label: "Subject", render: subjectCell },
+                { label: "Instructor", render: function (r) { return escapeHtml(r.instructor || r.facultyName || "TBF"); } },
+                { label: "Block", render: function (r) { return escapeHtml(r.blockName || "–"); } },
+                { label: "Room", render: function (r) { return escapeHtml(r.roomLabel); } },
+              ],
+              rows
+            ) + '<p class="db-sub">TBF means the instructor has not been assigned yet.</p>'
+          : empty("No classes yet. They appear here once your Program Head distributes your schedule."),
+      });
+  }
+
+  /* ---------- Dean ---------- */
+
+  function conflictsCard(conflicts) {
+    if (!(conflicts.total > 0)) {
+      return (
+        '<section class="db-banner is-ok"><div><span class="db-banner__label">Schedule conflicts</span>' +
+        "<h2>Nothing to resolve</h2><p>No schedules are flagged as a conflict.</p></div></section>"
       );
-
-    bindPeriodFilters();
-
-    const tickColor =
-      getComputedStyle(document.documentElement)
-        .getPropertyValue("--ink-soft")
-        .trim() || "#3a4d68";
-    const gridColor =
-      getComputedStyle(document.documentElement)
-        .getPropertyValue("--line")
-        .trim() || "rgba(16,35,63,0.12)";
-
-    makeChart("chart-attendance", {
-      type: "bar",
-      data: {
-        labels: d.attendanceChart.labels,
-        datasets: [
-          {
-            label: "Attendance",
-            data: d.attendanceChart.values,
-            backgroundColor: ["#067647", "#d97706", "#0b6e6e"],
-          },
+    }
+    const items = conflicts.items || [];
+    const one = Number(conflicts.total) === 1;
+    return card({
+      title: "Needs review",
+      sub:
+        plural(conflicts.total, "schedule") + (one ? " is" : " are") +
+        " in conflict and must be resolved before confirmation." +
+        (conflicts.total > items.length ? " Showing the first " + items.length + "." : ""),
+      action: link(conflicts.href, "Resolve in schedules", "db-btn"),
+      body: table(
+        [
+          { label: "Subject", render: subjectCell },
+          { label: "Faculty", render: function (r) { return escapeHtml(r.facultyName || "TBF"); } },
+          { label: "Block", render: function (r) { return escapeHtml(r.blockName || "No block"); } },
+          { label: "When", className: "is-nowrap", render: function (r) { return escapeHtml(r.day + " " + timeRange(r)); } },
+          { label: "Room", render: function (r) { return escapeHtml(r.roomLabel); } },
         ],
-      },
-      options: {
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { ticks: { color: tickColor }, grid: { color: gridColor } },
-          y: {
-            beginAtZero: true,
-            ticks: { precision: 0, color: tickColor },
-            grid: { color: gridColor },
-          },
-        },
-      },
+        items
+      ),
     });
+  }
 
-    makeChart("chart-top-absent", {
-      type: "bar",
-      data: {
-        labels: topAbsent.length
-          ? topAbsent.map(function (r) {
-              return r.faculty.fullName;
-            })
-          : ["No data"],
-        datasets: [
-          {
-            label: "Absent hours",
-            data: topAbsent.length
-              ? topAbsent.map(function (r) {
-                  return Number(r.absentHours) || 0;
-                })
-              : [0],
-            backgroundColor: "rgba(180, 35, 24, 0.55)",
-            borderRadius: 8,
-          },
-        ],
-      },
-      options: {
-        indexAxis: "y",
-        plugins: { legend: { display: false } },
-        scales: {
-          x: {
-            beginAtZero: true,
-            ticks: { color: tickColor },
-            grid: { color: gridColor },
-            title: { display: true, text: "Absent hours", color: tickColor },
-          },
-          y: { ticks: { color: tickColor }, grid: { color: gridColor } },
-        },
-      },
-    });
+  function hiringTotals(hiring) {
+    return (hiring && hiring.analytics && hiring.analytics.totals) || {};
+  }
 
-    makeChart("chart-top-present", {
-      type: "bar",
-      data: {
-        labels: topPresent.length
-          ? topPresent.map(function (r) {
-              return r.faculty.fullName;
-            })
-          : ["No data"],
-        datasets: [
-          {
-            label: "Present hours",
-            data: topPresent.length
-              ? topPresent.map(function (r) {
-                  return Number(r.presentHours) || 0;
-                })
-              : [0],
-            backgroundColor: "rgba(6, 118, 71, 0.55)",
-            borderRadius: 8,
-          },
-        ],
-      },
-      options: {
-        indexAxis: "y",
-        plugins: { legend: { display: false } },
-        scales: {
-          x: {
-            beginAtZero: true,
-            ticks: { color: tickColor },
-            grid: { color: gridColor },
-            title: { display: true, text: "Present hours", color: tickColor },
-          },
-          y: { ticks: { color: tickColor }, grid: { color: gridColor } },
-        },
-      },
-    });
+  function hiringBars(totals) {
+    const rows = [
+      ["Unassigned (TBF) load", totals.remainingTbfLoad, "navy"],
+      ["Capacity of current faculty", totals.existingCapacity, "teal"],
+      ["Load still uncovered", totals.remainingAfterExisting, "amber"],
+    ];
+    const max = Math.max.apply(
+      null,
+      rows.map(function (r) {
+        return Number(r[1]) || 0;
+      })
+    );
+    return (
+      '<div class="db-bars">' +
+      rows
+        .map(function (r) {
+          const width = max > 0 ? ((Number(r[1]) || 0) / max) * 100 : 0;
+          return (
+            '<div><div class="db-bars__row"><span>' + r[0] + "</span><strong>" + num(r[1]) +
+            '</strong></div><div class="db-track"><span class="tone-' + r[2] + '" style="--w:' +
+            width.toFixed(1) + '%"></span></div></div>'
+          );
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+
+  function renderDean(d, user) {
+    const totals = hiringTotals(d.hiring);
+    const chart = d.attendanceChart;
+    const conflicts = Number(d.conflicts.total) || 0;
+    const breakdown = d.scheduleBreakdown || {};
+
+    setHeader(
+      (d.term && d.term.label) || "Current term",
+      greeting(user.firstName),
+      "What needs your attention before schedules are confirmed."
+    );
+
+    root.innerHTML =
+      '<section class="db-tiles" aria-label="Key figures">' +
+      tile(
+        "Schedules in conflict",
+        num(conflicts),
+        conflicts > 0 ? "Blocks confirmation" : plural(breakdown.confirmed || 0, "confirmed meeting"),
+        conflicts > 0 ? "is-danger" : ""
+      ) +
+      tile("Unassigned (TBF) load", num(totals.remainingTbfLoad), "Teaching load with no faculty") +
+      tile(
+        "Faculty to hire",
+        num(totals.totalHires),
+        num(totals.fullTimeHires) + " full-time · " + num(totals.partTimeHires) + " part-time"
+      ) +
+      tile(
+        "Present on time",
+        percent(presentCount(chart), chart.total),
+        chart.total > 0 ? (d.period && d.period.label) || "" : "No scans in this period"
+      ) +
+      "</section>" +
+      conflictsCard(d.conflicts) +
+      card({
+        title: "Hiring outlook",
+        sub: "Unassigned teaching load against the capacity of current faculty.",
+        action: link("faculty-schedule-dean.html", "Open faculty load", "db-btn db-btn--outline"),
+        body:
+          '<div class="db-cols">' +
+          hiringBars(totals) +
+          '<div class="db-stats">' +
+          statBox("Full-time to hire", totals.fullTimeHires) +
+          statBox("Part-time to hire", totals.partTimeHires) +
+          statBox("Faculty with no load", totals.noLoadFacultyCount) +
+          "</div></div>",
+      }) +
+      attendanceCard(d, "");
+    bindPeriodButtons();
+  }
+
+  /* ---------- HR ---------- */
+
+  function departmentFilter(hiring) {
+    const options = (hiring && hiring.departmentOptions) || [];
+    if (!options.length) return "";
+    return (
+      '<label class="db-field">Department<select id="hr-department-filter">' +
+      '<option value="">All departments</option>' +
+      options
+        .map(function (dept) {
+          return (
+            '<option value="' + escapeHtml(dept.uid) + '"' +
+            (String(dept.uid) === String(hrSelectedDepartmentId) ? " selected" : "") +
+            ">" +
+            escapeHtml(dept.name) +
+            "</option>"
+          );
+        })
+        .join("") +
+      "</select></label>"
+    );
   }
 
   function renderHr(d) {
-    root.innerHTML =
-      widget(
-        "Faculty attendance summary",
-        metric("Total scans", d.attendanceChart.total) +
-          '<div class="chart-wrap tall"><canvas id="chart-attendance"></canvas></div>',
-        "attendance-hr.html",
-        "Open filterable attendance review",
-        "dash-span-2"
-      ) +
-      widget("Shortcuts", shortcutButtons(d.shortcuts));
+    const hiring = d.hiring || {};
+    const totals = hiringTotals(hiring);
+    const departments = hiring.departments || [];
 
-    makeChart("chart-attendance", {
-      type: "doughnut",
-      data: {
-        labels: d.attendanceChart.labels,
-        datasets: [
-          {
-            data: d.attendanceChart.values,
-            backgroundColor: ["#067647", "#d97706", "#b42318", "#64748b"],
-          },
-        ],
-      },
-    });
-  }
+    setHeader(
+      (d.term && d.term.label) || "Current term",
+      "Staffing and attendance",
+      "Where to hire, and which faculty records need a closer look."
+    );
 
-  function renderProgramHead(d) {
     root.innerHTML =
-      widget(
-        "Pending enrollments",
-        metric("Cleared students awaiting assignment", d.pendingEnrollments.count) +
-          '<p class="dash-empty">Department: ' +
-          escapeHtml(d.department.name) +
-          "</p>",
-        d.pendingEnrollments.href,
-        "Open enrollment workspace"
-      ) +
-      widget(
-        "Class blocks",
-        metric("Blocks this term", (d.classBlocks && d.classBlocks.count) || 0) +
-          '<p class="dash-empty">Created by the Dean — assign students on Enrollment.</p>',
-        (d.classBlocks && d.classBlocks.href) || "enrollment.html",
-        "View class blocks"
-      ) +
-      widget(
-        "Distribution status",
-        '<div class="dash-metrics-row">' +
-          metric("Assigned", d.distribution.assigned) +
-          metric("Distributed", d.distribution.distributed) +
+      card({
+        title: "Faculty to hire",
+        sub: "Based on the unassigned load left after current faculty capacity is used.",
+        action: departmentFilter(hiring),
+        body:
+          '<div class="db-stats">' +
+          statBox("Total to hire", totals.totalHires) +
+          statBox("Full-time", totals.fullTimeHires) +
+          statBox("Part-time", totals.partTimeHires) +
+          statBox("Faculty with no load", totals.noLoadFacultyCount) +
           "</div>" +
-          '<div class="chart-wrap"><canvas id="chart-distribution"></canvas></div>',
-        d.distribution.href,
-        "Manage distribution"
-      ) +
-      widget(
-        "Blocking by department",
-        '<div class="chart-wrap tall"><canvas id="chart-blocking"></canvas></div>',
-        d.blockingChart.href,
-        "Open blocking management",
-        "dash-span-2"
-      );
+          (departments.length
+            ? table(
+                [
+                  { label: "Department", render: function (r) { return "<strong>" + escapeHtml(r.departmentName) + "</strong>"; } },
+                  numberColumn("TBF load", "remainingTbfLoad"),
+                  numberColumn("Capacity", "availableFromExistingFaculty"),
+                  {
+                    label: "Uncovered",
+                    className: "is-num",
+                    render: function (r) {
+                      const gap = Number(r.remainingAfterExisting) || 0;
+                      return gap > 0 ? '<span class="db-text-warn">' + num(gap) + "</span>" : "0";
+                    },
+                  },
+                  numberColumn("Full-time", "fullTimeHiresRecommended"),
+                  numberColumn("Part-time", "partTimeHiresRecommended"),
+                ],
+                departments
+              )
+            : empty("No departments to show.")),
+      }) + attendanceCard(d, link("attendance-hr.html", "Open attendance review", "db-btn"));
 
-    makeChart("chart-distribution", {
-      type: "doughnut",
-      data: {
-        labels: ["Assigned", "Distributed"],
-        datasets: [
-          {
-            data: [d.distribution.assigned, d.distribution.distributed],
-            backgroundColor: ["#d97706", "#0b6e6e"],
-          },
-        ],
-      },
-    });
-
-    makeChart("chart-blocking", {
-      type: "bar",
-      data: {
-        labels: d.blockingChart.labels,
-        datasets: [
-          {
-            label: "Active",
-            data: d.blockingChart.active,
-            backgroundColor: "#b42318",
-          },
-          {
-            label: "Cleared",
-            data: d.blockingChart.cleared,
-            backgroundColor: "#067647",
-          },
-        ],
-      },
-      options: {
-        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
-      },
-    });
-  }
-
-  function renderDashboard(role, dashboard) {
-    clearCharts();
-    currentRole = role;
-    document.getElementById("dash-title").textContent = role + " dashboard";
-    document.getElementById("dash-blurb").textContent =
-      BLURBS[role] || "Your ScheduleGuard workspace.";
-
-    if (role === "Faculty") renderFaculty(dashboard);
-    else if (role === "Student") renderStudent(dashboard);
-    else if (role === "Dean") renderDean(dashboard);
-    else if (role === "HR") renderHr(dashboard);
-    else if (role === "ProgramHead") renderProgramHead(dashboard);
-    else {
-      root.innerHTML =
-        '<article class="dash-card dash-span-2"><p class="dash-empty">' +
-        escapeHtml(
-          dashboard.message ||
-            "No dashboard widgets are configured for this role."
-        ) +
-        "</p></article>";
+    bindPeriodButtons();
+    const select = document.getElementById("hr-department-filter");
+    if (select) {
+      select.addEventListener("change", function () {
+        hrSelectedDepartmentId = select.value;
+        reload(selectedPeriod, "#hr-department-filter");
+      });
     }
   }
 
+  /* ---------- Program Head ---------- */
+
+  function renderProgramHead(d) {
+    const pipeline = d.pipeline || {};
+    const blocks = d.classBlocks || {};
+    const blocking = d.blocking || {};
+    const schedules = d.schedules || {};
+    const distribution = d.distribution || {};
+    const suggestions = d.suggestions || [];
+    const years = d.yearLevels || [];
+    const unscheduled = blocks.withoutSchedulePreview || [];
+    const reasons = blocking.reasons || [];
+
+    setHeader(
+      joinParts([d.department && d.department.name, d.term && d.term.label]),
+      "Enrollment progress",
+      num(pipeline.enrolled) + " of " + plural(pipeline.students, "student") + " enrolled. Here is who is still waiting, and on what."
+    );
+
+    root.innerHTML =
+      card({
+        title: "Student pipeline",
+        sub: Number(pipeline.rejected) > 0 ? plural(pipeline.rejected, "student") + " rejected at evaluation" : "",
+        action: link(pipeline.hrefEvaluation || "evaluation.html", "Open evaluation", "db-btn"),
+        body: stackedBar([
+          { label: "Blocked", value: pipeline.blocked || 0, tone: "red", note: "Need a hold cleared" },
+          { label: "To evaluate", value: pipeline.readyToEvaluate || 0, tone: "amber", note: "Waiting on you" },
+          { label: "Ready to enroll", value: pipeline.readyToEnroll || 0, tone: "teal-mid", note: "Need a class block" },
+          { label: "Enrolled", value: pipeline.enrolled || 0, tone: "teal", note: "Done" },
+        ]),
+      }) +
+      card({
+        title: "Suggested next steps",
+        body: suggestions.length
+          ? '<ul class="db-notes">' +
+            suggestions
+              .map(function (s) {
+                const tone = s.tone === "ok" ? "is-ok" : s.tone === "info" ? "is-info" : "is-warn";
+                return (
+                  '<li class="' + tone + '"><span>' + escapeHtml(s.text) + "</span>" +
+                  (s.href ? link(s.href, "Open") : "") +
+                  "</li>"
+                );
+              })
+              .join("") +
+            "</ul>"
+          : empty("No suggestions right now."),
+      }) +
+      card({
+        title: "By year level",
+        action: link("enrollment.html", "Review by year level"),
+        body: years.length
+          ? table(
+              [
+                { label: "Year", className: "is-nowrap", render: function (r) { return "<strong>" + escapeHtml(r.yearLevel) + "</strong>"; } },
+                numberColumn("Students", "students"),
+                numberColumn("Blocked", "blocked"),
+                numberColumn("Not evaluated", "notEvaluated"),
+                numberColumn("Not enrolled", "notEnrolled"),
+                numberColumn("Ready", "readyToEnroll"),
+                numberColumn("Enrolled", "enrolled"),
+                numberColumn("Blocks", "blocks"),
+                numberColumn("Open seats", "seatsRemaining"),
+                {
+                  label: "New blocks",
+                  className: "is-num",
+                  render: function (r) {
+                    const need = Number(r.suggestedNewBlocks) || 0;
+                    return need > 0 ? '<span class="db-text-warn">' + num(need) + "</span>" : "0";
+                  },
+                },
+              ],
+              years
+            )
+          : empty("No year-level data for this department yet."),
+      }) +
+      '<div class="db-cols db-cols--3">' +
+      card({
+        title: "Blocking",
+        sub:
+          plural(blocking.active || 0, "active hold") + " on " + plural(blocking.studentsBlocked || 0, "student") +
+          ", " + num(blocking.cleared) + " cleared",
+        body: reasons.length
+          ? lines(
+              reasons.map(function (r) {
+                return [r.reason, num(r.count)];
+              })
+            )
+          : empty("No active blocking reasons."),
+        foot: link(blocking.href || "blocking.html", "Open blocking"),
+      }) +
+      card({
+        title: "Class blocks",
+        sub:
+          plural(blocks.count || 0, "block") + ", " + plural(blocks.seatsRemaining || 0, "open seat") +
+          ", soft cap " + num(blocks.capacitySoft || 40) + " each",
+        body: lines(
+          [
+            ["With schedule", num(blocks.withSchedule)],
+            ["Empty", num(blocks.empty)],
+            ["Over capacity", num(blocks.overCapacity), Number(blocks.overCapacity) > 0 ? "db-text-warn" : ""],
+            ["Without schedule", num(blocks.withoutSchedule), Number(blocks.withoutSchedule) > 0 ? "db-text-warn" : ""],
+          ].concat(
+            unscheduled.map(function (b) {
+              return ["No timetable: " + b.name, b.yearLevel];
+            })
+          )
+        ),
+        foot: link(blocks.href || "enrollment.html", "Open enrollment"),
+      }) +
+      card({
+        title: "Schedule distribution",
+        sub: plural(pipeline.irregularReady || 0, "irregular student") + " waiting",
+        body: lines([
+          ["Assigned rows", num(distribution.assigned)],
+          ["Distributed rows", num(distribution.distributed)],
+          ["Confirmed meetings", num(schedules.confirmed)],
+          ["Draft meetings", num(schedules.draft)],
+          ["In conflict", num(schedules.conflict), Number(schedules.conflict) > 0 ? "db-text-danger" : ""],
+          ["TBF meetings", num(schedules.tbf)],
+        ]),
+        foot: link(distribution.href || "enrollment.html", "Manage enrollment"),
+      }) +
+      "</div>";
+  }
+
+  /* ---------- loading ---------- */
+
+  const RENDERERS = {
+    Faculty: renderFaculty,
+    Student: renderStudent,
+    Dean: renderDean,
+    HR: renderHr,
+    ProgramHead: renderProgramHead,
+  };
+
+  function renderDashboard(user, dashboard) {
+    currentRole = user.role;
+    const render = RENDERERS[user.role];
+    if (render) {
+      render(dashboard, user);
+      return;
+    }
+    setHeader(user.role, greeting(user.firstName), "Your ScheduleGuard workspace.");
+    root.innerHTML =
+      '<section class="db-card">' +
+      empty(dashboard.message || "No dashboard widgets are configured for this role.") +
+      "</section>";
+  }
+
+  function showError(message) {
+    alertEl.textContent = message;
+    alertEl.classList.toggle("show", !!message);
+  }
+
   async function loadDashboard(period) {
-    const qs =
-      currentRole === "Dean" || !currentRole
-        ? "?period=" + encodeURIComponent(period || selectedPeriod || "monthly")
-        : "";
+    const thisRequest = ++requestId;
+    const params = new URLSearchParams();
+    const stored = Api.getStoredUser();
+    const role = currentRole || (stored && stored.role);
+    if (role === "Dean" || role === "HR" || !role) {
+      params.set("period", period);
+    }
+    if (role === "HR" && hrSelectedDepartmentId) {
+      params.set("departmentId", hrSelectedDepartmentId);
+    }
+    const qs = params.toString() ? "?" + params.toString() : "";
     const result = await Api.api("/dashboard/summary.php" + qs);
+    // A newer period or department was picked while this one was loading.
+    if (thisRequest !== requestId) return;
+
     if (!result || !result.data || !result.data.user) {
       throw new Error(
         (result && result.error) ||
@@ -763,29 +843,38 @@
       );
     }
     const user = result.data.user;
-    Api.setSession(
-      Object.assign({}, Api.getStoredUser() || {}, user),
-      Api.getToken()
-    );
+    const dashboard = result.data.dashboard || {};
+    Api.setSession(Object.assign({}, stored || {}, user), Api.getToken());
 
-    document.getElementById("user-name").textContent =
-      user.firstName + " " + user.lastName;
-    document.getElementById("user-role").textContent = user.role;
-    document.getElementById("user-email").textContent = user.email;
-    renderNav(user.role);
-
-    if (
-      window.ScheduleGuardShell &&
-      typeof window.ScheduleGuardShell.refreshScheduleNavSummaries === "function"
-    ) {
-      await window.ScheduleGuardShell.refreshScheduleNavSummaries(user.role);
+    selectedPeriod = (dashboard.period && dashboard.period.period) || period;
+    if (user.role === "HR" && dashboard.hiring) {
+      hrSelectedDepartmentId = dashboard.hiring.selectedDepartmentId || "";
     }
+    renderDashboard(user, dashboard);
+  }
 
-    if (user.role === "Dean" && result.data.dashboard && result.data.dashboard.period) {
-      selectedPeriod = result.data.dashboard.period.period || selectedPeriod;
+  function handleError(err) {
+    if (err.status === 401 || err.status === 403) {
+      Api.clearSession();
+      window.location.href = "index.html";
+      return;
     }
+    showError(err.message || "Unable to load dashboard.");
+  }
 
-    renderDashboard(user.role, result.data.dashboard);
+  /** Reload after a filter change, then put keyboard focus back on the control used. */
+  async function reload(period, focusSelector) {
+    root.setAttribute("aria-busy", "true");
+    showError("");
+    try {
+      await loadDashboard(period);
+      const control = root.querySelector(focusSelector);
+      if (control) control.focus({ preventScroll: true });
+    } catch (err) {
+      handleError(err);
+    } finally {
+      root.removeAttribute("aria-busy");
+    }
   }
 
   async function boot() {
@@ -793,29 +882,12 @@
       window.location.href = "index.html";
       return;
     }
-
     try {
       await loadDashboard(selectedPeriod);
     } catch (err) {
-      if (err.status === 401 || err.status === 403) {
-        Api.clearSession();
-        window.location.href = "index.html";
-        return;
-      }
-      showError(err.message || "Unable to load dashboard.");
+      handleError(err);
     }
   }
-
-  logoutBtn.addEventListener("click", async () => {
-    logoutBtn.disabled = true;
-    try {
-      await Api.api("/auth/logout.php", { method: "POST", body: "{}" });
-    } catch {
-      /* ignore */
-    }
-    Api.clearSession();
-    window.location.href = "index.html";
-  });
 
   boot();
 })();

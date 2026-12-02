@@ -10,39 +10,27 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=nav-no-load-4" />
+    <link rel="stylesheet" href="css/app.css?v=redesign-1" />
+    <link rel="stylesheet" href="css/dashboard.css?v=redesign-1" />
     <script src="js/theme-boot.js"></script>
   </head>
-  <body>
+  <body class="db-page">
     <div class="app-shell">
-      <header class="topbar">
-        <div>
-          <h1>ScheduleGuard</h1>
-          <div class="meta">
-            <span id="user-name">…</span> · <span id="user-role">…</span> ·
-            <span id="user-email">…</span>
-          </div>
+      <header class="topbar db-header">
+        <div class="db-header__text">
+          <p id="dash-eyebrow" class="db-eyebrow">ScheduleGuard</p>
+          <h1 id="dash-title">Dashboard</h1>
+          <p id="dash-blurb" class="db-header__blurb">Loading your workspace…</p>
         </div>
-        <div class="topbar-actions">
-          <button id="logout-btn" class="btn btn-secondary" type="button">Sign out</button>
-        </div>
+        <div class="topbar-actions"></div>
       </header>
 
-      <section class="dash-hero panel">
-        <div>
-          <h2 id="dash-title">Dashboard</h2>
-          <p id="dash-blurb" class="panel-sub">Loading your workspace…</p>
-        </div>
-        <nav id="role-nav" class="nav-links" aria-label="Full views"></nav>
-      </section>
-
       <div id="dash-alert" class="alert alert-error" role="alert"></div>
-      <div id="dashboard-root" class="dash-grid" aria-live="polite"></div>
+      <main id="dashboard-root" class="db-root"></main>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <script src="js/api.js"></script>
-    <script src="js/shell.js?v=nav-no-load-5"></script>
-    <script src="js/app.js?v=nav-no-load-4"></script>
+    <script src="js/shell.js?v=redesign-1"></script>
+    <script src="js/app.js?v=redesign-1"></script>
   </body>
 </html>

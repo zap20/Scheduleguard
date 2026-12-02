@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/includes/bootstrap.php';
+require_once dirname(__DIR__, 2) . '/includes/EnrollmentPermissions.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     jsonError('Method not allowed.', 405);
@@ -24,6 +25,6 @@ if (!$user) {
 }
 
 jsonSuccess([
-    'user' => publicUser($user),
+    'user' => enrollmentActorProfile($auth),
     'role' => $user['role'],
 ]);

@@ -10,14 +10,15 @@ declare(strict_types=1);
 require_once dirname(__DIR__, 2) . '/includes/bootstrap.php';
 require_once dirname(__DIR__, 2) . '/includes/Enrollment.php';
 require_once dirname(__DIR__, 2) . '/includes/StudentEvaluation.php';
+require_once dirname(__DIR__, 2) . '/includes/EnrollmentPermissions.php';
 require_once dirname(__DIR__, 2) . '/includes/Term.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     jsonError('Method not allowed.', 405);
 }
 
-$user = requireRoles(['ProgramHead']);
-$departmentId = requireProgramHeadDepartment($user['uid']);
+$user = requireEnrollmentActor(ENROLLMENT_PERM_EVALUATE);
+$departmentId = requireEnrollmentDepartment($user['uid']);
 $body = requestBody();
 
 $studentId = trim((string) ($body['studentId'] ?? ''));

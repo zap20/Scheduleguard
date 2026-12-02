@@ -47,13 +47,18 @@ $faculty = array_map(static function (array $row): array {
         'fullName' => trim((string) $row['firstName'] . ' ' . (string) $row['lastName']),
         'employmentType' => $employmentType,
         'minLoad' => facultyMinLoadForEmploymentType($employmentType),
+        'maxLoad' => facultyMaxLoadForEmploymentType($employmentType),
     ];
 }, $stmt->fetchAll());
 
 jsonSuccess([
     'faculty' => $faculty,
     'minLoads' => [
-        'Regular' => FACULTY_MIN_LOAD_REGULAR,
-        'PartTime' => FACULTY_MIN_LOAD_PART_TIME,
+        'Regular' => facultyMinLoadForEmploymentType('Regular'),
+        'PartTime' => facultyMinLoadForEmploymentType('PartTime'),
+    ],
+    'maxLoads' => [
+        'Regular' => facultyMaxLoadForEmploymentType('Regular'),
+        'PartTime' => facultyMaxLoadForEmploymentType('PartTime'),
     ],
 ]);

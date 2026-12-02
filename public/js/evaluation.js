@@ -10,8 +10,22 @@
       sensitivity: "base",
     });
   }
-  const user = await Att.requireRole(["ProgramHead"]);
+  const user = await Att.requireRole(["ProgramHead", "Faculty"]);
   if (!user) return;
+
+  if (user.role === "Faculty") {
+    try {
+      const me = await Api.api("/auth/me.php");
+      const ev = (me.data.user && me.data.user.evaluator) || {};
+      if (!ev.evaluatorCanEvaluate) {
+        window.location.href = "app.html";
+        return;
+      }
+    } catch (err) {
+      window.location.href = "app.html";
+      return;
+    }
+  }
 
   document.getElementById("user-label").textContent =
     user.firstName + " " + user.lastName;
@@ -63,9 +77,24 @@
     return t === "Irregular" ? "Irregular" : "Regular";
   }
 
+  function studentSearchHaystack(row) {
+    return [
+      row.fullName,
+      row.firstName,
+      row.lastName,
+      row.schoolId,
+      row.email,
+      row.yearLevel,
+      row.studentType,
+    ]
+      .join(" ")
+      .toLowerCase();
+  }
+
   function filteredList() {
     const year = document.getElementById("filter-yearLevel").value;
     const type = document.getElementById("filter-studentType").value;
+    const q = document.getElementById("filter-q").value.trim().toLowerCase();
 
     return allStudents.filter(function (row) {
       const st = evalStatusOf(row);
@@ -76,6 +105,7 @@
       }
       if (year && String(row.yearLevel || "") !== year) return false;
       if (type && studentTypeOf(row) !== type) return false;
+      if (q && studentSearchHaystack(row).indexOf(q) === -1) return false;
       return true;
     });
   }
@@ -110,6 +140,10 @@
       escapeHtml(type) +
       (idLine ? "<br>" + escapeHtml(idLine) : "") +
       (st === "Approved" ? "<br>" + statusBadgeHtml("Approved") : "") +
+      (row.hasSchedule || Number(row.meetingCount) > 0
+        ? "<br>" +
+          '<span class="status-badge status-late">Has schedule</span>'
+        : "") +
       "</span>" +
       '<span class="schedule-pick-card__cta">' +
       (st === "Approved" ? "Already approved" : "Approve →") +
@@ -268,6 +302,9 @@
     e.preventDefault();
     render();
   });
+  document.getElementById("filter-q").addEventListener("input", render);
+  document.getElementById("filter-yearLevel").addEventListener("change", render);
+  document.getElementById("filter-studentType").addEventListener("change", render);
 
   document.getElementById("eval-cancel").addEventListener("click", function () {
     modal.hidden = true;
