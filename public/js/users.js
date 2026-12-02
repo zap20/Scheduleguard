@@ -45,6 +45,11 @@
     successEl.classList.remove("show");
   }
 
+  function initials(name) {
+    const parts = String(name || "").trim().split(/\s+/);
+    return ((parts[0] || "").charAt(0) + (parts.length > 1 ? parts[parts.length - 1].charAt(0) : "")).toUpperCase();
+  }
+
   function statusBadge(status) {
     const active = String(status).toLowerCase() === "active";
     const cls = active ? "status-present" : "status-none";
@@ -157,15 +162,19 @@
           '<td class="cell-strong">' +
           escapeHtml(row.schoolId || "—") +
           "</td>" +
-          "<td>" +
+          '<td><div class="user-name"><span class="user-avatar" aria-hidden="true">' +
+          escapeHtml(initials(row.fullName)) +
+          "</span>" +
           escapeHtml(row.fullName) +
-          "</td>" +
+          "</div></td>" +
           "<td>" +
           escapeHtml(row.email) +
           "</td>" +
-          "<td>" +
+          '<td><span class="role-pill role-pill--' +
+          escapeHtml(String(row.role || "").toLowerCase()) +
+          '">' +
           escapeHtml(row.role) +
-          "</td>" +
+          "</span></td>" +
           "<td>" +
           escapeHtml(roleDetails(row)) +
           "</td>" +

@@ -1,0 +1,1805 @@
+/*
+ * Dean pages: Users, Rooms, Class blocks, Faculty schedule, TBF.
+ * Everything is scoped to body.dean-page so other pages keep their look.
+ */
+
+body.dean-page {
+  --d-field: #7d8ca0;
+  --d-btn: #0b6e6e;
+  --d-teal-bg: #e3ecee;
+  --d-teal-ink: #084f4f;
+  --d-amber-bg: #fbe6c0;
+  --d-amber-ink: #6b3f00;
+  --d-ok-bg: #e1f2ea;
+  --d-ok-ink: #05603c;
+  --d-card-line: #d3dce5;
+}
+
+html[data-theme="dark"] body.dean-page {
+  --d-field: #5d7089;
+  --d-teal-bg: rgba(45, 212, 191, 0.14);
+  --d-teal-ink: #5eead4;
+  --d-amber-bg: rgba(251, 191, 36, 0.16);
+  --d-amber-ink: #fbbf24;
+  --d-ok-bg: rgba(52, 211, 153, 0.14);
+  --d-ok-ink: #34d399;
+  --d-card-line: rgba(232, 238, 246, 0.14);
+}
+
+.dean-page [hidden] {
+  display: none !important;
+}
+
+/* ---------- Page and cards ---------- */
+
+.dean-page .app-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.dean-page .app-shell > .topbar {
+  margin: 0;
+}
+
+.dean-page .module-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.dean-page .panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  box-sizing: border-box;
+  padding: 28px;
+  border: 1px solid var(--d-card-line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: none;
+  animation: none;
+}
+
+.dean-page .panel > * {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.dean-page .panel-head {
+  margin: 0;
+  align-items: flex-start;
+}
+
+.dean-page .panel-head h2 {
+  margin: 0 0 6px;
+  font-size: 1.375rem;
+  line-height: 1.4;
+}
+
+.dean-page .panel-sub {
+  max-width: 70ch;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.dean-page .panel-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+/* ---------- Tabs ---------- */
+
+.dean-page .module-tabs {
+  gap: 8px;
+  margin: 0;
+}
+
+.dean-page .module-tab {
+  min-height: 44px;
+  padding: 0 20px;
+  border-color: var(--d-field);
+  background: var(--surface);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.dean-page .module-tab.is-active {
+  border-color: #084f4f;
+  background: #084f4f;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+html[data-theme="dark"] .dean-page .module-tab.is-active {
+  border-color: #0b6e6e;
+  background: #0b6e6e;
+  color: #ffffff;
+}
+
+/* ---------- Buttons, fields, chips ---------- */
+
+.dean-page .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-width: 0;
+  height: 48px;
+  margin: 0;
+  padding: 0 22px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--d-btn);
+  color: #ffffff;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  transform: none;
+}
+
+.dean-page .btn:hover {
+  filter: brightness(1.08);
+  transform: none;
+}
+
+.dean-page .btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.dean-page .btn-secondary {
+  border-color: var(--d-field);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.dean-page .btn-danger {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--surface));
+  background: var(--surface);
+  color: var(--danger);
+}
+
+.dean-page .btn-small {
+  height: 44px;
+  padding: 0 16px;
+  font-size: 0.875rem;
+}
+
+.dean-page input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]),
+.dean-page select {
+  box-sizing: border-box;
+  min-height: 48px;
+  border: 1px solid var(--d-field);
+  border-radius: 10px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.dean-page input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]),
+.dean-page select:not([multiple]) {
+  padding: 0 12px;
+}
+
+.dean-page textarea {
+  border: 1px solid var(--d-field);
+  border-radius: 10px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+.dean-page input[type="file"] {
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px dashed var(--d-field);
+  border-radius: 10px;
+  background: var(--paper);
+}
+
+.dean-page input:focus-visible,
+.dean-page select:focus-visible,
+.dean-page textarea:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.dean-page .count-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--d-teal-bg);
+  color: var(--d-teal-ink);
+  font-size: 0.875rem;
+  font-weight: 700;
+  gap: 0.3em;
+  line-height: 20px;
+}
+
+.dean-page .count-chip--no-load,
+.dean-page .count-chip--load-left {
+  background: var(--d-amber-bg);
+  color: var(--d-amber-ink);
+}
+
+.dean-page .alert {
+  margin: 0;
+  font-weight: 600;
+}
+
+.dean-page .empty-state {
+  margin: 0;
+  padding: 36px 24px;
+  border: 2px dashed var(--d-field);
+  border-radius: 14px;
+  text-align: center;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.dean-page .text-link {
+  font-weight: 700;
+  color: var(--brand-deep);
+}
+
+/* ---------- Filter bar ---------- */
+
+.dean-page .filter-bar {
+  margin: 0;
+  padding: 18px 20px;
+  gap: 14px 20px;
+  border: 1px solid var(--d-card-line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.dean-page .filter-bar label {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.dean-page .filter-bar select,
+.dean-page .filter-bar input {
+  width: 100%;
+  min-width: 170px;
+}
+
+/* ---------- Tables ---------- */
+
+.dean-page .table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--d-card-line);
+  border-radius: 14px;
+}
+
+.dean-page .data-table {
+  width: 100%;
+  min-width: 820px;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.dean-page .data-table th {
+  padding: 14px 12px;
+  background: color-mix(in srgb, var(--ink) 6%, var(--surface));
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 16px;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.dean-page .data-table td {
+  padding: 12px;
+  border-top: 1px solid var(--d-card-line);
+  line-height: 20px;
+  vertical-align: middle;
+}
+
+.dean-page .data-table th:first-child,
+.dean-page .data-table td:first-child {
+  padding-left: 20px;
+}
+
+.dean-page .data-table th:last-child,
+.dean-page .data-table td:last-child {
+  padding-right: 20px;
+}
+
+.dean-page .table-wrap > .empty-state {
+  margin: 16px;
+}
+
+.dean-page td.action-cell {
+  display: table-cell;
+  white-space: nowrap;
+}
+
+.dean-page td.action-cell .btn + .btn {
+  margin-left: 8px;
+}
+
+.dean-page .data-table td:first-child,
+.dean-page .data-table td .role-pill,
+.dean-page .data-table td .status-badge {
+  white-space: nowrap;
+}
+
+.dean-page .pagination {
+  justify-content: center;
+  gap: 16px;
+  margin: 0;
+}
+
+.dean-page .page-label {
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+/* ---------- Badges, roles, avatars ---------- */
+
+.dean-page .status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 18px;
+}
+
+.dean-page .status-badge::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.dean-page .status-present {
+  background: var(--d-ok-bg);
+  color: var(--d-ok-ink);
+}
+
+.dean-page .status-late {
+  background: var(--d-amber-bg);
+  color: var(--d-amber-ink);
+}
+
+.role-pill {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 9%, var(--surface));
+  color: var(--ink);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.role-pill--programhead {
+  background: var(--d-teal-bg);
+  color: var(--d-teal-ink);
+}
+
+.role-pill--faculty {
+  background: var(--d-amber-bg);
+  color: var(--d-amber-ink);
+}
+
+.user-name {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.user-avatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--d-teal-bg);
+  color: var(--d-teal-ink);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+/* ---------- Teal command panels ---------- */
+
+#command-panel,
+#subject-command-panel,
+#load-command-panel {
+  border-color: #084f4f;
+  color: #ffffff;
+  background-color: #084f4f;
+  background-image:
+    linear-gradient(#115858 1px, transparent 1px),
+    linear-gradient(90deg, #115858 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.dean-page #command-panel .panel-head h2,
+.dean-page #subject-command-panel .panel-head h2,
+.dean-page #load-command-panel .panel-head h2 {
+  color: #ffffff;
+  font-size: 1.5rem;
+}
+
+.dean-page #command-panel .panel-sub,
+.dean-page #subject-command-panel .panel-sub,
+.dean-page #load-command-panel .panel-sub {
+  color: #d5e6e5;
+}
+
+#command-panel .panel-sub strong,
+#subject-command-panel .panel-sub strong,
+#load-command-panel .panel-sub strong {
+  color: #ffffff;
+}
+
+.dean-page #command-panel .inset-form,
+.dean-page #subject-command-panel .inset-form,
+.dean-page #load-command-panel .inset-form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+#command-panel .inset-form label,
+#subject-command-panel .inset-form label,
+#load-command-panel .inset-form label {
+  color: #ffffff;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+#command-panel .inset-form input,
+#command-panel .inset-form select,
+#subject-command-panel .inset-form input,
+#subject-command-panel .inset-form select,
+#load-command-panel .inset-form input {
+  border-color: #ffffff;
+  background: #ffffff;
+  color: #10233f;
+}
+
+#command-panel .inset-form > .modal-actions .btn,
+#subject-command-panel .inset-form > .modal-actions .btn,
+#load-command-panel .inset-form > .modal-actions .btn {
+  background: #f0a22e;
+  color: #10233f;
+}
+
+#command-panel .inset-form :focus-visible,
+#subject-command-panel .inset-form :focus-visible,
+#load-command-panel .inset-form :focus-visible {
+  outline-color: #f0a22e;
+}
+
+.dean-page .command-parse-card {
+  margin: 0;
+  padding: 18px 20px;
+  border: 0;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #10233f;
+}
+
+.dean-page .command-parse-card .panel-sub,
+.dean-page .command-parse-card p {
+  color: #10233f;
+}
+
+.dean-page .command-parse-card .btn {
+  background: #0b6e6e;
+  color: #ffffff;
+}
+
+.dean-page .command-parse-card .btn-secondary {
+  border-color: #7d8ca0;
+  background: #ffffff;
+  color: #10233f;
+}
+
+.dean-page .command-parse-details {
+  gap: 12px 20px;
+}
+
+.dean-page .command-parse-details > div {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.dean-page .command-parse-details dt {
+  color: #4a5c75;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.dean-page .command-parse-details dd {
+  margin-top: 2px;
+  color: #10233f;
+  font-size: 1rem;
+}
+
+.dean-page #command-options:not([hidden]),
+.dean-page #subject-command-options:not([hidden]) {
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+/* Two-column help area inside a command panel. */
+.cmd-layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px 48px;
+}
+
+.cmd-layout__main {
+  display: flex;
+  flex: 1 1 420px;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.cmd-layout__help {
+  display: flex;
+  flex: 1 1 340px;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.cmd-help__title {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.cmd-examples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 8px;
+}
+
+.cmd-example {
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 1px solid #8dbdbb;
+  border-radius: 10px;
+  background: transparent;
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cmd-example span {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: #d5e6e5;
+}
+
+.cmd-example:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.cmd-example:focus-visible {
+  outline: 2px solid #f0a22e;
+  outline-offset: 2px;
+}
+
+.cmd-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0 0 0 20px;
+  color: #d5e6e5;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.cmd-notes strong {
+  color: #ffffff;
+}
+
+/* ---------- Import form (class blocks) ---------- */
+
+.dean-page #blocks-import-form {
+  margin: 8px 0 0;
+  padding: 24px 0 0;
+  border: 0;
+  border-top: 1px solid var(--d-card-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.dean-page #blocks-import-form .form-title {
+  margin: 0;
+  font-size: 1.375rem;
+  line-height: 1.4;
+}
+
+.dean-page .import-report {
+  margin: 0;
+}
+
+/* ---------- Schedule cards ---------- */
+
+.dean-page .schedule-card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
+  gap: 16px;
+}
+
+.dean-page .schedule-pick-card {
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 18px 20px;
+  border: 1px solid var(--d-card-line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: none;
+  transform: none;
+}
+
+.dean-page .schedule-pick-card:hover,
+.dean-page .schedule-pick-card:focus-visible {
+  transform: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 1px var(--brand);
+}
+
+.dean-page .schedule-pick-card:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.dean-page .schedule-pick-card__eyebrow {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--d-teal-bg);
+  color: var(--d-teal-ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 18px;
+  text-transform: none;
+}
+
+.dean-page .schedule-pick-card__title {
+  font-family: var(--font-body);
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.dean-page .schedule-pick-card__stat {
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.dean-page .schedule-pick-card__cta {
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: 0.875rem;
+  color: var(--brand-deep);
+}
+
+html[data-theme="dark"] .dean-page .schedule-pick-card__cta {
+  color: var(--brand-deep);
+}
+
+.dean-page .schedule-pick-card--sda .schedule-pick-card__eyebrow,
+.dean-page .schedule-pick-card--part-time .schedule-pick-card__eyebrow,
+.dean-page .schedule-pick-card--underload .schedule-pick-card__eyebrow {
+  background: var(--d-amber-bg);
+  color: var(--d-amber-ink);
+}
+
+.dean-page .schedule-pick-card--over-cap {
+  border-color: color-mix(in srgb, #e67e22 55%, var(--d-card-line));
+  background: var(--surface);
+}
+
+.dean-page .schedule-pick-card--over-cap .schedule-pick-card__eyebrow {
+  background: var(--d-amber-bg);
+  color: var(--d-amber-ink);
+}
+
+.dean-page .schedule-pick-card--at-max,
+.dean-page .schedule-pick-card--conflict {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--d-card-line));
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+}
+
+.dean-page .room-grid-section__label {
+  color: var(--ink-soft);
+}
+
+/* ---------- Detail view (weekly grid) ---------- */
+
+.dean-page .faculty-tt-detail-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.dean-page .faculty-tt-detail-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.dean-page .faculty-tt-detail-head h3 {
+  margin: 6px 0 0;
+  font-size: 1.375rem;
+  line-height: 1.4;
+}
+
+.dean-page .schedule-grid-wrap {
+  border-color: var(--d-card-line);
+  border-radius: 14px;
+}
+
+/* ---------- Dialogs ---------- */
+
+.dean-page .modal {
+  background: rgba(16, 35, 63, 0.5);
+}
+
+.dean-page .modal-card {
+  box-sizing: border-box;
+  padding: 28px;
+  border: 0;
+  border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(16, 35, 63, 0.3);
+  animation: none;
+}
+
+.dean-page .modal-card h3 {
+  margin: 0;
+  font-size: 1.5rem;
+  line-height: 1.4;
+}
+
+.dean-page .modal-card > .panel-sub {
+  margin: 6px 0 18px;
+}
+
+.dean-page .stack-form {
+  gap: 16px;
+}
+
+.dean-page .stack-form label {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.dean-page .stack-form select,
+.dean-page .stack-form textarea,
+.dean-page .stack-form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+  border-color: var(--d-field);
+  border-radius: 10px;
+}
+
+.dean-page .form-row {
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 16px;
+}
+
+.dean-page .modal-actions {
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.dean-page .flag-toggle,
+.dean-page .stack-form label.flag-toggle {
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 6%, var(--surface));
+}
+
+.dean-page .flag-toggle input[type="checkbox"],
+.dean-page .stack-form label.flag-toggle input[type="checkbox"] {
+  accent-color: #0b6e6e;
+}
+
+.dean-page .confirm-choice {
+  padding: 14px 16px;
+  border: 2px solid var(--d-card-line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.dean-page .confirm-choice:has(input:checked) {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 10%, var(--surface));
+}
+
+.dean-page .confirm-choice input[type="radio"] {
+  accent-color: #0b6e6e;
+}
+
+/* ---------- Rooms: tiles grouped by building ---------- */
+
+.rooms-groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.room-group {
+  flex: 1 1 240px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 22px;
+  border: 1px solid var(--d-card-line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.room-group--wide {
+  flex-basis: 100%;
+}
+
+.room-group__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.room-group__head h3 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.4;
+}
+
+.room-group__count {
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+.room-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr));
+  gap: 12px;
+}
+
+.room-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  border: 1px solid var(--d-card-line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.room-tile__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.room-tile__name {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.room-tile__type {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--d-teal-bg);
+  color: var(--d-teal-ink);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+.room-tile__type--lab {
+  background: color-mix(in srgb, var(--ink) 9%, var(--surface));
+  color: var(--ink);
+}
+
+.room-tile__cap {
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+.room-tile__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.room-tile__overlap {
+  color: var(--d-amber-ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+@media (max-width: 820px) {
+  .dean-page .panel {
+    padding: 20px 16px;
+  }
+}
+
+.dean-page .term-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--d-teal-bg);
+  color: var(--d-teal-ink);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+/* ---------- Compact command panels (tighter, aligned) ---------- */
+
+.dean-page #command-panel,
+.dean-page #subject-command-panel,
+.dean-page #load-command-panel {
+  padding: 22px 24px;
+  gap: 0;
+}
+
+.dean-page #command-panel .panel-head h2,
+.dean-page #subject-command-panel .panel-head h2,
+.dean-page #load-command-panel .panel-head h2 {
+  margin-bottom: 4px;
+  font-size: 1.25rem;
+}
+
+.dean-page #command-panel .panel-sub,
+.dean-page #subject-command-panel .panel-sub,
+.dean-page #load-command-panel .panel-sub {
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.cmd-layout {
+  align-items: flex-start;
+  gap: 20px 36px;
+}
+
+.cmd-layout__main {
+  flex: 1 1 340px;
+  gap: 14px;
+}
+
+.cmd-layout__help {
+  flex: 1 1 320px;
+  gap: 10px;
+}
+
+.cmd-help__title {
+  font-size: 0.9375rem;
+}
+
+.cmd-examples {
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 8px;
+}
+
+.cmd-example {
+  min-height: 44px;
+  padding: 6px 12px;
+  font-size: 0.8125rem;
+}
+
+.cmd-example span {
+  margin-top: 2px;
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.cmd-notes {
+  gap: 4px;
+  padding-left: 18px;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.dean-page #command-panel .inset-form,
+.dean-page #subject-command-panel .inset-form,
+.dean-page #load-command-panel .inset-form {
+  gap: 12px;
+}
+
+.dean-page #command-panel .inset-form .btn,
+.dean-page #subject-command-panel .inset-form .btn,
+.dean-page #load-command-panel .inset-form .btn {
+  height: 44px;
+}
+
+.dean-page #command-panel .inset-form input,
+.dean-page #subject-command-panel .inset-form input,
+.dean-page #load-command-panel .inset-form input {
+  min-height: 44px;
+}
+
+/* ---------- Description toggle ---------- */
+
+.cmd-toggle {
+  flex: none;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid #8dbdbb;
+  border-radius: 10px;
+  background: transparent;
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cmd-toggle:hover,
+.cmd-toggle[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.cmd-toggle:focus-visible {
+  outline: 2px solid #f0a22e;
+  outline-offset: 2px;
+}
+
+.cmd-layout__help[hidden] {
+  display: none !important;
+}
+
+.cmd-layout:has(.cmd-layout__help[hidden]) .cmd-layout__main {
+  max-width: 760px;
+}
+
+.dean-page #command-panel .panel-head,
+.dean-page #subject-command-panel .panel-head,
+.dean-page #load-command-panel .panel-head {
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* The parse card is always white, so its text must stay dark in both themes. */
+.dean-page .command-parse-card :is(p, .panel-sub, dd, strong, em, li) {
+  color: #10233f !important;
+}
+
+.dean-page .command-parse-card dt {
+  color: #4a5c75 !important;
+}
+
+.dean-page .command-parse-card .cell-muted {
+  color: #3a4d68 !important;
+}
+
+/* Ranked plans use the full width of the card, one plan per row. */
+.dean-page #command-options:not([hidden]),
+.dean-page #subject-command-options:not([hidden]) {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 20px;
+  padding: 24px;
+}
+
+.dean-page .command-plans-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+
+.dean-page .command-plan-card {
+  padding: 20px;
+  border: 1px solid var(--d-card-line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.dean-page .command-plan-card h3,
+.dean-page .command-plan-card h4 {
+  font-size: 1.125rem;
+  line-height: 1.4;
+}
+
+.dean-page .command-plan-block .schedule-grid-wrap {
+  max-height: min(60vh, 520px);
+}
+
+/* ---------- Faculty schedule: load tiles and card meters ---------- */
+
+.fac-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.fac-tile {
+  flex: 1 1 220px;
+  box-sizing: border-box;
+  padding: 18px 24px;
+  border: 1px solid var(--d-card-line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.fac-tile--teal {
+  border-color: #084f4f;
+  background: #084f4f;
+  color: #ffffff;
+}
+
+.fac-tile--amber {
+  border-color: transparent;
+  background: var(--d-amber-bg);
+  color: var(--d-amber-ink);
+}
+
+.fac-tile__label {
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.fac-tile__value {
+  font-family: var(--font-display);
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.fac-tile__value--brand {
+  color: var(--brand-deep);
+}
+
+.fac-tile__sub {
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: inherit;
+}
+
+.fac-tile--teal .fac-tile__sub {
+  color: #d5e6e5;
+}
+
+.fac-meter {
+  position: relative;
+  display: block;
+  align-self: stretch;
+  height: 10px;
+  margin: 4px 0 0;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.fac-meter__fill {
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: #b4690e;
+}
+
+.fac-meter__fill.is-met {
+  background: #0b6e6e;
+}
+
+.fac-meter__tick {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: var(--ink);
+}
+
+.fac-meter__scale {
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.fac-meter--lg {
+  height: 12px;
+  border-radius: 6px;
+}
+
+.fac-meter--lg .fac-meter__fill {
+  height: 12px;
+  border-radius: 6px;
+}
+
+.fac-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 440px;
+  margin: 4px 0 14px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background-color: #084f4f;
+  color: #ffffff;
+}
+
+.fac-summary__top {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.fac-summary__value {
+  font-family: var(--font-display);
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.fac-summary__range {
+  color: #d5e6e5;
+  font-size: 0.9375rem;
+}
+
+.fac-summary .fac-meter {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.fac-summary .fac-meter__fill {
+  background: #f5b04a;
+}
+
+.fac-summary .fac-meter__tick {
+  background: #ffffff;
+}
+
+.fac-summary__status {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.fac-summary--low .fac-summary__status {
+  background: #fbe6c0;
+  color: #6b3f00;
+}
+
+.dean-page #detail-add-load-btn {
+  background: #0b6e6e;
+}
+
+/* Dark mode: the parse card follows the theme instead of staying white. */
+html[data-theme="dark"] .dean-page .command-parse-card {
+  border: 1px solid var(--d-card-line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+html[data-theme="dark"] .dean-page .command-parse-card :is(p, .panel-sub, dd, strong, em, li) {
+  color: var(--ink) !important;
+}
+
+html[data-theme="dark"] .dean-page .command-parse-card dt,
+html[data-theme="dark"] .dean-page .command-parse-card .cell-muted {
+  color: var(--ink-soft) !important;
+}
+
+html[data-theme="dark"] .dean-page .command-parse-card .btn-secondary {
+  border-color: var(--d-field);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.dean-page .module-tab:not(.is-active) {
+  color: var(--ink);
+}
+
+.dean-page .panel-head h2 {
+  color: var(--ink);
+}
+
+/* ---------- Faculty detail: Plan a load ---------- */
+
+.plan-layout {
+  display: block;
+}
+
+.plan-layout.has-aside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.plan-main {
+  display: flex;
+  flex: 999 1 480px;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-sizing: border-box;
+  padding: 24px;
+  border: 1px solid var(--d-card-line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.plan-card[hidden] {
+  display: none !important;
+}
+
+.plan-card__title {
+  margin: 0;
+  font-size: 1.375rem;
+  line-height: 1.4;
+}
+
+.plan-card > div > .panel-sub {
+  margin-top: 4px;
+}
+
+.plan-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+}
+
+.plan-tool {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+
+.plan-tool > label {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.plan-tool__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.plan-tool__row input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.plan-tool input {
+  width: 100%;
+}
+
+.plan-search {
+  position: relative;
+}
+
+.plan-results {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  z-index: 20;
+  max-height: 320px;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--d-card-line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 16px 40px rgba(16, 35, 63, 0.25);
+  list-style: none;
+}
+
+.plan-results[hidden] {
+  display: none !important;
+}
+
+.plan-results button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.plan-results button:hover:not(:disabled),
+.plan-results button:focus-visible {
+  background: color-mix(in srgb, var(--brand) 14%, var(--surface));
+  outline: none;
+}
+
+.plan-results button:disabled {
+  color: var(--ink-soft);
+  cursor: default;
+}
+
+.plan-results span {
+  color: var(--ink-soft);
+}
+
+.plan-results em {
+  margin-left: 6px;
+  color: var(--d-teal-ink);
+  font-size: 0.8125rem;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.plan-results__empty {
+  padding: 12px;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.plan-empty {
+  padding: 28px 20px;
+  border: 2px dashed var(--d-field);
+  border-radius: 14px;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.plan-group {
+  overflow: hidden;
+  border: 1px solid var(--d-card-line);
+  border-radius: 14px;
+}
+
+.plan-group + .plan-group {
+  margin-top: 14px;
+}
+
+.plan-group__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  background: color-mix(in srgb, var(--ink) 6%, var(--surface));
+  font-size: 0.9375rem;
+}
+
+.plan-group__head span {
+  color: var(--ink-soft);
+}
+
+.plan-group__remove {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--surface));
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--danger);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.plan-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 16px;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  border-top: 1px solid var(--d-card-line);
+}
+
+.plan-row.is-selected {
+  background: color-mix(in srgb, var(--brand) 9%, var(--surface));
+}
+
+.plan-row.is-conflict {
+  background: color-mix(in srgb, var(--danger) 9%, var(--surface));
+}
+
+.plan-row input[type="checkbox"] {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 2px 0 0;
+  accent-color: #0b6e6e;
+}
+
+.plan-row__body {
+  display: flex;
+  flex: 1 1 280px;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.plan-row__name {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.plan-row__when {
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.plan-row__warn {
+  color: var(--danger);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.plan-row__load {
+  flex: none;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  text-align: right;
+}
+
+.plan-row__load span {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.plan-pill {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--d-teal-bg);
+  color: var(--d-teal-ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 18px;
+  vertical-align: middle;
+}
+
+/* Load after this plan */
+
+.plan-aside {
+  display: flex;
+  flex: 1 1 300px;
+  flex-direction: column;
+  gap: 16px;
+  box-sizing: border-box;
+  max-width: 380px;
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid var(--d-card-line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.plan-aside[hidden] {
+  display: none !important;
+}
+
+.plan-aside__title {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.45;
+}
+
+.plan-aside__who {
+  margin-top: -10px;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.plan-aside__big {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.plan-aside__value {
+  color: var(--brand-deep);
+  font-family: var(--font-display);
+  font-size: 3.25rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.plan-aside__range {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.plan-meter {
+  position: relative;
+  height: 12px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.plan-meter__now,
+.plan-meter__add {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.plan-meter__now {
+  left: 0;
+  border-radius: 6px 0 0 6px;
+  background: #0b6e6e;
+}
+
+.plan-meter__add {
+  background: #f0a22e;
+}
+
+.plan-meter__tick {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  background: var(--ink);
+}
+
+.plan-meter__scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: -8px;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+}
+
+.plan-status {
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.plan-status--ok {
+  background: var(--d-ok-bg);
+  color: var(--d-ok-ink);
+}
+
+.plan-status--low,
+.plan-status--idle {
+  background: var(--d-amber-bg);
+  color: var(--d-amber-ink);
+}
+
+.plan-status--idle {
+  background: color-mix(in srgb, var(--ink) 8%, var(--surface));
+  color: var(--ink-soft);
+}
+
+.plan-status--bad {
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
+  color: var(--danger);
+}
+
+.plan-facts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.plan-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--d-card-line);
+  font-size: 0.9375rem;
+}
+
+.plan-facts dt {
+  color: var(--ink-soft);
+}
+
+.plan-facts dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.plan-aside__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dean-page .plan-aside__actions .btn {
+  width: 100%;
+  height: 52px;
+}
+
+.dean-page .plan-aside__actions .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.dean-page .plan-aside__actions .btn-secondary {
+  height: 48px;
+}
+
+.plan-others {
+  align-self: flex-start;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 0 16px;
+  border: 1px solid var(--d-field);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  cursor: pointer;
+}

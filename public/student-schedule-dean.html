@@ -11,10 +11,11 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="css/app.css?v=redesign-1" />
+    <link rel="stylesheet" href="css/dean.css?v=dean-16" />
     <script src="js/theme-boot.js"></script>
     <link rel="stylesheet" href="css/schedule-grid.css?v=split-label-1" />
   </head>
-  <body>
+  <body class="dean-page">
     <div class="app-shell">
       <header class="topbar">
         <div>
@@ -42,34 +43,9 @@
 
       <section id="pane-blocks" class="module-pane" data-pane="blocks">
         <section class="panel" style="margin-bottom: 1rem" id="command-panel">
-          <div class="panel-head">
-            <div>
-              <h2>Create blocks with AI</h2>
-              <p class="panel-sub">
-                Type a plain-language instruction, review the parse, then generate ranked plans.
-                Example:
-                <em>“1st year regular, 2 blocks Mon Sat”</em>,
-                <em>“3rd year regular, 13 blocks Tue Wed Thu”</em> (BSIT only),
-                or BA: <em>“3rd year regular, 13 blocks Tue Wed Thu BSIT BA”</em>
-                (named <strong>BSIT-BA 3 Block N</strong>).
-                3rd and 4th year never generate both programs in one command
-                (unnamed = BSIT only; add <em>BSIT BA</em> for BA only).
-                4th year can name a start time, e.g.
-                <em>“4th year regular, 8 blocks starts 1pm”</em> or <em>“1pm up”</em>.
-                Ask for up to <strong>24 blocks</strong>. Ranked plans are alternative layouts of
-                those same sections — saving Plan #1 does not also save Plan #2.
-                or <em>M Sa</em> / <em>fri</em> / <em>mon thu sat</em>.
-                Days: Mon, Tue, Wed, Thu, Fri, Sat, Sun (or M T W TH F Sa Su).
-                Curriculum year defaults when omitted.
-                Block names continue after the last number (e.g. <em>BSIT 1 Block 1B32A</em> → next is <em>BSIT 1 Block 33</em>, then 34).
-                Names like <em>1B32A</em> are not automatically SDA — some are irregular.
-                Blocks with <strong>no Saturday</strong> are labeled <strong>SDA preferred</strong>.
-                Say <em>SDA</em> or <em>no Saturday</em> in the command to generate Adventist blocks.
-                New meetings are saved as <strong>TBF</strong> — assign instructors later in Timetable builder
-                (e.g. DB101 → Faculty 1).
-              </p>
-            </div>
-          </div>
+          <div class="cmd-layout">
+          <div class="cmd-layout__main">
+          <div class="panel-head"><div><h2>Create blocks with AI</h2><p class="panel-sub">Type a plain-language instruction, review the parse, then generate ranked plans.</p></div><button type="button" class="cmd-toggle" aria-expanded="false" aria-controls="cmd-help-blocks">Description</button></div>
           <form id="command-form" class="stack-form inset-form">
             <label>
               Command
@@ -110,7 +86,14 @@
             </div>
           </div>
 
-          <div id="command-options" hidden style="margin-top: 1rem"></div>
+          </div>
+          <div class="cmd-layout__help" id="cmd-help-blocks" hidden>
+            <h3 class="cmd-help__title">Try an example</h3>
+            <div class="cmd-examples"><button type="button" class="cmd-example" data-fill="1st year regular, 2 blocks Mon Sat" data-target="command-text">“1st year regular, 2 blocks Mon Sat”<span>Two first-year blocks on Monday and Saturday.</span></button><button type="button" class="cmd-example" data-fill="3rd year regular, 13 blocks Tue Wed Thu" data-target="command-text">“3rd year regular, 13 blocks Tue Wed Thu”<span>BSIT only. Add BSIT BA for the BA program (named BSIT-BA 3 Block N).</span></button><button type="button" class="cmd-example" data-fill="4th year regular, 8 blocks starts 1pm" data-target="command-text">“4th year regular, 8 blocks starts 1pm”<span>Fourth year can name a start time, such as starts 1pm or 1pm up.</span></button></div>
+            <ul class="cmd-notes"><li>Ask for up to <strong>24 blocks</strong>. Ranked plans are alternative layouts of the same sections, so saving Plan #1 does not also save Plan #2.</li><li>Days: Mon, Tue, Wed, Thu, Fri, Sat, Sun (or M T W TH F Sa Su). 3rd and 4th year never generate both programs in one command.</li><li>Block names continue after the last number: BSIT 1 Block 32 is followed by Block 33, then 34.</li><li>Blocks with <strong>no Saturday</strong> are labeled <strong>SDA preferred</strong>. Say SDA or no Saturday to generate Adventist blocks.</li><li>New meetings are saved as <strong>TBF</strong>. Assign instructors later in Faculty schedule.</li></ul>
+          </div>
+        </div>
+        <div id="command-options" hidden></div>
         </section>
 
         <section class="panel">
@@ -283,19 +266,9 @@
 
       <section id="pane-subject" class="module-pane" data-pane="subject" hidden>
         <section class="panel" style="margin-bottom: 1rem" id="subject-command-panel">
-          <div class="panel-head">
-            <div>
-              <h2>Create a subject offering</h2>
-              <p class="panel-sub">
-                For irregular students who need one course, not a full block.
-                Type the year and subject code, then generate meetings from that
-                subject’s lecture/lab hours. Example:
-                <em>“1 IT225”</em>
-                or <em>“1st IT 225 Mon Sat”</em>.
-                Instructors stay <strong>TBF</strong> until you assign them.
-              </p>
-            </div>
-          </div>
+          <div class="cmd-layout">
+          <div class="cmd-layout__main">
+          <div class="panel-head"><div><h2>Create a subject offering</h2><p class="panel-sub">For irregular students who need one course, not a full block. Type the year and subject code, and meetings are generated from that subject’s lecture and lab hours.</p></div><button type="button" class="cmd-toggle" aria-expanded="false" aria-controls="cmd-help-subject">Description</button></div>
           <form id="subject-command-form" class="stack-form inset-form">
             <label>
               Command
@@ -336,7 +309,14 @@
             </div>
           </div>
 
-          <div id="subject-command-options" hidden style="margin-top: 1rem"></div>
+          </div>
+          <div class="cmd-layout__help" id="cmd-help-subject" hidden>
+            <h3 class="cmd-help__title">Try an example</h3>
+            <div class="cmd-examples"><button type="button" class="cmd-example" data-fill="1 IT225" data-target="subject-command-text">“1 IT225”<span>First-year offering of IT 225.</span></button><button type="button" class="cmd-example" data-fill="1st IT 225 Mon Sat" data-target="subject-command-text">“1st IT 225 Mon Sat”<span>The same subject, only on Monday and Saturday.</span></button></div>
+            <ul class="cmd-notes"><li>Instructors stay <strong>TBF</strong> until you assign them.</li></ul>
+          </div>
+        </div>
+        <div id="subject-command-options" hidden></div>
         </section>
 
         <section class="panel">
@@ -527,8 +507,9 @@
 
     <script src="js/api.js"></script>
     <script src="js/shell.js?v=redesign-1"></script>
+    <script src="js/dean-ui.js?v=dean-2"></script>
     <script src="js/attendance-common.js"></script>
-    <script src="js/schedule-grid.js?v=block-cap-1"></script>
+    <script src="js/schedule-grid.js?v=block-cap-2"></script>
     <script src="js/schedule-command-panel.js?v=start-time-1"></script>
     <script src="js/student-schedule-dean.js?v=split-label-1"></script>
   </body>

@@ -3,11 +3,58 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/config/env.php';
+require_once dirname(__DIR__) . '/config/database.php';
 
 const SCHEDULE_SEMESTERS = ['1', '2', 'Summer'];
 
+/** systemSetting row that holds the term the Dean made active in System settings. */
+const ACTIVE_TERM_SETTING_KEY = 'activeTerm';
+
+/**
+ * Term saved in System settings, or null when none was saved (then .env decides).
+ * Read once per request; pass $refresh after saving.
+ *
+ * @return array{academicYear:int,semester:string}|null
+ */
+function storedActiveTerm(bool $refresh = false): ?array
+{
+    static $loaded = false;
+    static $term = null;
+
+    if ($refresh) {
+        $loaded = false;
+    }
+    if ($loaded) {
+        return $term;
+    }
+    $loaded = true;
+    $term = null;
+
+    try {
+        $stmt = db()->prepare(
+            'SELECT settingValue FROM systemSetting WHERE settingKey = :key LIMIT 1'
+        );
+        $stmt->execute([':key' => ACTIVE_TERM_SETTING_KEY]);
+        $raw = $stmt->fetchColumn();
+        $data = is_string($raw) ? json_decode($raw, true) : null;
+        if (is_array($data)) {
+            $year = (int) ($data['academicYear'] ?? 0);
+            $sem = trim((string) ($data['semester'] ?? ''));
+            if ($year >= 2000 && $year <= 2100 && in_array($sem, SCHEDULE_SEMESTERS, true)) {
+                $term = ['academicYear' => $year, 'semester' => $sem];
+            }
+        }
+    } catch (Throwable) {
+        // No systemSetting table yet (or no database): fall back to .env.
+        $term = null;
+    }
+
+    return $term;
+}
+
 /**
  * Active academic term (year + semester). Schedules and enrollment are scoped to this.
+ * The Dean picks it in System settings; .env CURRENT_* values are the fallback.
  *
  * @return array{
  *   label:string,
@@ -19,17 +66,25 @@ const SCHEDULE_SEMESTERS = ['1', '2', 'Summer'];
  */
 function currentTermWindow(): array
 {
-    $semester = trim((string) env('CURRENT_SEMESTER', '1'));
-    if (!in_array($semester, SCHEDULE_SEMESTERS, true)) {
-        $semester = '1';
+    $stored = storedActiveTerm();
+    if ($stored !== null) {
+        $year = $stored['academicYear'];
+        $semester = $stored['semester'];
+        $label = '';
+    } else {
+        $semester = trim((string) env('CURRENT_SEMESTER', '1'));
+        if (!in_array($semester, SCHEDULE_SEMESTERS, true)) {
+            $semester = '1';
+        }
+
+        $year = (int) env('CURRENT_ACADEMIC_YEAR', (string) date('Y'));
+        if ($year < 2000 || $year > 2100) {
+            $year = (int) date('Y');
+        }
+
+        $label = trim((string) env('CURRENT_TERM', ''));
     }
 
-    $year = (int) env('CURRENT_ACADEMIC_YEAR', (string) date('Y'));
-    if ($year < 2000 || $year > 2100) {
-        $year = (int) date('Y');
-    }
-
-    $label = trim((string) env('CURRENT_TERM', ''));
     if ($label === '') {
         $label = sprintf('AY%d-%d Sem %s', $year, $year + 1, $semester);
     }
@@ -44,6 +99,10 @@ function currentTermWindow(): array
 }
 
 /**
+ * Term for a record that is about to be saved. Leaving year/semester out means
+ * the active term; naming any other term is refused so nothing is recorded
+ * outside the term chosen in System settings.
+ *
  * @return array{academicYear:int,semester:string,label:string}
  */
 function normalizeTermFields(?int $academicYear, ?string $semester): array
@@ -57,6 +116,14 @@ function normalizeTermFields(?int $academicYear, ?string $semester): array
     }
     if (!in_array($sem, SCHEDULE_SEMESTERS, true)) {
         throw new InvalidArgumentException('semester must be 1, 2, or Summer.');
+    }
+    if ($year !== $current['academicYear'] || $sem !== $current['semester']) {
+        throw new InvalidArgumentException(sprintf(
+            'Records can only be saved to the active term (%s), not %s. '
+            . 'Change the active term in System settings first.',
+            formatTermLabel($current['academicYear'], $current['semester']),
+            formatTermLabel($year, $sem)
+        ));
     }
 
     return [

@@ -8,3 +8,6 @@ Thumbs.db
 *.swp
 /tmp/
 docs/plantuml.jar
+
+# Full database export (password hashes, tokens, audit log)
+/database/scheduleguard.sql

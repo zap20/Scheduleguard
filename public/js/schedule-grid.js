@@ -412,7 +412,7 @@
     }
     if (options.clickable && options.clickHint !== false) {
       html +=
-        '<p class="schedule-grid-hint">Click a class or <strong>&times;</strong> to remove that meeting only (returns to TBF).</p>';
+        '<p class="schedule-grid-hint">Click a class or <strong>&times;</strong> to remove that whole offering: all its meetings return to TBF.</p>';
     }
 
     html += '<div class="' + wrapClass + '"><table class="' + tableClass + '">';

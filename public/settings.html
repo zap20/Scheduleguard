@@ -10,7 +10,8 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=redesign-1" />
+    <link rel="stylesheet" href="css/app.css?v=redesign-3" />
+    <link rel="stylesheet" href="css/settings.css?v=settings-2" />
     <script src="js/theme-boot.js"></script>
   </head>
   <body>
@@ -25,54 +26,159 @@
         </div>
       </header>
 
-      <section class="panel">
+      <section class="panel set-page">
         <div class="panel-head">
           <div>
             <h2>System settings</h2>
             <p class="panel-sub">
-              Set campus-wide faculty load limits and the weekdays that schedule
-              generation may use. A full-week command only creates meetings on the
-              days you check here.
+              Campus-wide rules: the term everything is recorded to, faculty load
+              limits, and the days schedules may use.
             </p>
           </div>
         </div>
 
         <div id="settings-alert" class="alert alert-error" role="alert"></div>
-        <div id="settings-success" class="alert alert-success" role="status"></div>
 
-        <form id="settings-form" class="stack-form">
-          <h3 class="room-grid-section__label">Faculty load</h3>
-          <p class="panel-sub" style="margin-top: 0">
-            Minimum and maximum teaching load (contact hours ÷ 3) by employment type.
-          </p>
-          <div class="filter-bar">
-            <label>
-              Regular minimum
-              <input id="regularMinLoad" name="regularMinLoad" type="number" min="0.5" max="24" step="0.01" required />
-            </label>
-            <label>
-              Regular maximum
-              <input id="regularMaxLoad" name="regularMaxLoad" type="number" min="0.5" max="24" step="0.01" required />
-            </label>
-            <label>
-              Part-time minimum
-              <input id="partTimeMinLoad" name="partTimeMinLoad" type="number" min="0.5" max="24" step="0.01" required />
-            </label>
-            <label>
-              Part-time maximum
-              <input id="partTimeMaxLoad" name="partTimeMaxLoad" type="number" min="0.5" max="24" step="0.01" required />
-            </label>
+        <!-- Active term -->
+        <form id="term-form" class="set-term" aria-labelledby="term-title" novalidate>
+          <div class="set-term__top">
+            <div class="set-term__now">
+              <h3 id="term-title">Active school year and semester</h3>
+              <div id="active-term-year" class="set-term__year" role="status">…</div>
+              <div id="active-term-sem" class="set-term__sem"></div>
+            </div>
+
+            <div class="set-term__controls">
+              <div class="set-field">
+                <label for="termYear">School year</label>
+                <select id="termYear" name="academicYear"></select>
+              </div>
+              <fieldset class="set-seg">
+                <legend>Semester</legend>
+                <div class="set-seg__row">
+                  <label>
+                    <input type="radio" name="termSemester" value="1" />
+                    <span>1st Semester</span>
+                  </label>
+                  <label>
+                    <input type="radio" name="termSemester" value="2" />
+                    <span>2nd Semester</span>
+                  </label>
+                  <label>
+                    <input type="radio" name="termSemester" value="Summer" />
+                    <span>Summer</span>
+                  </label>
+                </div>
+              </fieldset>
+            </div>
           </div>
 
-          <h3 class="room-grid-section__label">Schedule days</h3>
-          <p class="panel-sub" style="margin-top: 0">
-            Uncheck a day to keep it out of generated schedules. Example: Mon–Sat
-            only means a full-week parse never places Sunday.
+          <div id="term-switch" class="set-switch" role="group" aria-labelledby="term-switch-title" hidden>
+            <div>
+              <div id="term-switch-title" class="set-switch__title"></div>
+              <p>
+                Everything recorded from now on goes to this term. Other terms stay
+                viewable but locked.
+              </p>
+            </div>
+            <div class="set-switch__actions">
+              <button id="term-keep" type="button" class="set-btn set-btn--ghost">Keep current</button>
+              <button id="term-submit" type="submit" class="set-btn set-btn--primary">Set active term</button>
+            </div>
+          </div>
+          <p id="term-hint" class="set-term__hint" role="status">
+            Pick a different year or semester to change the active term.
           </p>
-          <div id="allowed-days" class="flag-toggle-row"></div>
 
-          <div class="modal-actions" style="justify-content: flex-start">
-            <button type="submit" class="btn" style="width: auto; min-width: 140px">Save settings</button>
+          <dl class="set-facts">
+            <div>
+              <dt>Recorded to this term</dt>
+              <dd>Schedules, class blocks, enrollment and imports.</dd>
+            </div>
+            <div>
+              <dt>Still viewable</dt>
+              <dd>Records from other terms stay in the system.</dd>
+            </div>
+            <div>
+              <dt>Locked</dt>
+              <dd>Other terms can't be changed or added to.</dd>
+            </div>
+          </dl>
+        </form>
+
+        <!-- Faculty load + schedule days -->
+        <form id="settings-form" novalidate>
+          <div class="set-grid">
+            <section class="set-card" aria-labelledby="load-title">
+              <div>
+                <h3 id="load-title">Faculty load</h3>
+                <p>Minimum and maximum teaching load (contact hours ÷ 3) by employment type.</p>
+              </div>
+
+              <div class="set-group" role="group" aria-labelledby="regular-title">
+                <div id="regular-title" class="set-group__title">Regular</div>
+                <div class="set-pair">
+                  <div class="set-field">
+                    <label for="regularMinLoad">Minimum</label>
+                    <input id="regularMinLoad" name="regularMinLoad" type="number" min="0.5" max="24" step="0.01" required />
+                  </div>
+                  <div class="set-field">
+                    <label for="regularMaxLoad">Maximum</label>
+                    <input id="regularMaxLoad" name="regularMaxLoad" type="number" min="0.5" max="24" step="0.01" required />
+                  </div>
+                </div>
+                <div class="set-band" aria-hidden="true"><div id="regular-band" class="set-band__fill"></div></div>
+                <div class="set-scale"><span>0</span><span id="regular-summary"></span><span>24</span></div>
+                <div id="regular-err" class="set-err" role="alert" hidden>
+                  Regular maximum load must be at least the minimum.
+                </div>
+              </div>
+
+              <div class="set-group" role="group" aria-labelledby="parttime-title">
+                <div id="parttime-title" class="set-group__title">Part-time</div>
+                <div class="set-pair">
+                  <div class="set-field">
+                    <label for="partTimeMinLoad">Minimum</label>
+                    <input id="partTimeMinLoad" name="partTimeMinLoad" type="number" min="0.5" max="24" step="0.01" required />
+                  </div>
+                  <div class="set-field">
+                    <label for="partTimeMaxLoad">Maximum</label>
+                    <input id="partTimeMaxLoad" name="partTimeMaxLoad" type="number" min="0.5" max="24" step="0.01" required />
+                  </div>
+                </div>
+                <div class="set-band" aria-hidden="true"><div id="parttime-band" class="set-band__fill"></div></div>
+                <div class="set-scale"><span>0</span><span id="parttime-summary"></span><span>24</span></div>
+                <div id="parttime-err" class="set-err" role="alert" hidden>
+                  Part-time maximum load must be at least the minimum.
+                </div>
+              </div>
+            </section>
+
+            <section class="set-card" aria-labelledby="days-title">
+              <div>
+                <h3 id="days-title">Schedule days</h3>
+                <p>
+                  Uncheck a day to keep it out of generated schedules. A full-week
+                  command only places meetings on the days checked here.
+                </p>
+              </div>
+              <div id="allowed-days" class="set-days"></div>
+              <div>
+                <div id="days-summary" class="set-days__summary"></div>
+                <div id="days-note" class="set-days__note"></div>
+              </div>
+              <div id="days-err" class="set-err" role="alert" hidden>Select at least one schedule day.</div>
+            </section>
+          </div>
+
+          <div class="set-save">
+            <div role="status">
+              <div id="save-status" class="set-save__status">No unsaved changes</div>
+              <div class="set-save__note">
+                Load limits and schedule days save together. The active term is set separately, above.
+              </div>
+            </div>
+            <button type="submit" class="set-btn set-btn--primary set-btn--lg">Save settings</button>
           </div>
         </form>
       </section>
@@ -82,6 +188,6 @@
     <script src="js/auth.js"></script>
     <script src="js/attendance-common.js"></script>
     <script src="js/shell.js?v=redesign-1"></script>
-    <script src="js/settings.js?v=settings-1"></script>
+    <script src="js/settings.js?v=settings-6"></script>
   </body>
 </html>

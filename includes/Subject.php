@@ -35,12 +35,17 @@ function mapSubjectRow(array $row): array
     $labHours = (float) ($row['labHours'] ?? 0);
     $labSessionCount = max(1, (int) ($row['labSessionCount'] ?? 1));
     $gymOnly = subjectFlagEnabled($row['gymOnly'] ?? 0, false);
+    $campusOnly = subjectFlagEnabled($row['campusOnly'] ?? 0, false);
     $requiresRoom = subjectFlagEnabled($row['requiresRoom'] ?? 1, true);
     if ($gymOnly) {
+        $campusOnly = false;
+    }
+    if ($gymOnly || $campusOnly) {
         $requiresRoom = true;
     }
     if (!$requiresRoom) {
         $gymOnly = false;
+        $campusOnly = false;
     }
 
     $servingDepartmentId = $row['servingDepartmentId'] ?? null;
@@ -73,10 +78,11 @@ function mapSubjectRow(array $row): array
         'labSessionCount' => $labSessionCount,
         'preferredRoomType' => $preferred,
         'gymOnly' => $gymOnly,
+        'campusOnly' => $campusOnly,
         'requiresRoom' => $requiresRoom,
         'status' => (string) $row['status'],
         'createdAt' => (string) $row['createdAt'],
-        'sessionSummary' => subjectSessionSummary($lectureHours, $labHours, $gymOnly, $requiresRoom),
+        'sessionSummary' => subjectSessionSummary($lectureHours, $labHours, $gymOnly, $requiresRoom, $campusOnly),
     ];
 }
 
@@ -88,7 +94,8 @@ function subjectSessionSummary(
     float $lectureHours,
     float $labHours,
     bool $gymOnly = false,
-    bool $requiresRoom = true
+    bool $requiresRoom = true,
+    bool $campusOnly = false
 ): string {
     $parts = [];
     if ($lectureHours > 0) {
@@ -101,6 +108,8 @@ function subjectSessionSummary(
         $parts[] = 'No room';
     } elseif ($gymOnly) {
         $parts[] = 'Gym';
+    } elseif ($campusOnly) {
+        $parts[] = 'Campus';
     }
     return $parts === [] ? '—' : implode(' · ', $parts);
 }
@@ -146,9 +155,15 @@ function subjectIsGymOnly(array $subject): bool
     return subjectFlagEnabled($subject['gymOnly'] ?? false, false);
 }
 
+function subjectIsCampusOnly(array $subject): bool
+{
+    return !subjectIsGymOnly($subject)
+        && subjectFlagEnabled($subject['campusOnly'] ?? false, false);
+}
+
 function subjectRequiresRoom(array $subject): bool
 {
-    if (subjectIsGymOnly($subject)) {
+    if (subjectIsGymOnly($subject) || subjectIsCampusOnly($subject)) {
         return true;
     }
 
@@ -187,6 +202,7 @@ function subjectSelectSql(): string
                 s.labSessionCount,
                 s.preferredRoomType,
                 s.gymOnly,
+                s.campusOnly,
                 s.requiresRoom,
                 s.status,
                 s.createdAt,
@@ -311,10 +327,14 @@ function dedupeSubjectsForScheduling(array $subjects): array
             if (subjectIsGymOnly($copy)) {
                 $best['gymOnly'] = true;
                 $best['requiresRoom'] = true;
+            } elseif (subjectIsCampusOnly($copy) && empty($best['gymOnly'])) {
+                $best['campusOnly'] = true;
+                $best['requiresRoom'] = true;
             }
-            if (!subjectRequiresRoom($copy) && empty($best['gymOnly'])) {
+            if (!subjectRequiresRoom($copy) && empty($best['gymOnly']) && empty($best['campusOnly'])) {
                 $best['requiresRoom'] = false;
                 $best['gymOnly'] = false;
+                $best['campusOnly'] = false;
             }
         }
         $best['sessionSummary'] = subjectSessionSummary(
@@ -508,6 +528,8 @@ function expandSubjectIntoSessions(array $subject): array
         $venue = 'NONE';
     } elseif ($gymOnly) {
         $venue = 'GYM';
+    } elseif (subjectIsCampusOnly($subject)) {
+        $venue = 'CAMPUS';
     }
 
     $makeSession = static function (
@@ -591,7 +613,7 @@ function expandSubjectIntoSessions(array $subject): array
         return $appendPlan($plan, 'NONE', 'NONE', '#OFFSITE', $title);
     }
 
-    if ($venue === 'GYM') {
+    if ($venue === 'GYM' || $venue === 'CAMPUS') {
         $hours = $lectureHours + $labHours;
         if ($hours <= 0) {
             $hours = 1.5;
@@ -599,9 +621,9 @@ function expandSubjectIntoSessions(array $subject): array
 
         return $appendPlan(
             subjectMeetingPlan($hours),
-            'GYM',
-            'GYM',
-            '#GYM',
+            $venue,
+            $venue,
+            '#' . $venue,
             $title
         );
     }
@@ -767,15 +789,22 @@ function validateSubjectInput(array $input, bool $requireAll = true): array
     $gymOnly = array_key_exists('gymOnly', $input)
         ? subjectFlagEnabled($input['gymOnly'], false)
         : false;
+    $campusOnly = array_key_exists('campusOnly', $input)
+        ? subjectFlagEnabled($input['campusOnly'], false)
+        : false;
     $requiresRoom = array_key_exists('requiresRoom', $input)
         ? subjectFlagEnabled($input['requiresRoom'], true)
         : true;
     if ($gymOnly) {
+        $campusOnly = false;
+    }
+    if ($gymOnly || $campusOnly) {
         $requiresRoom = true;
         $preferredRoomType = 'LECTURE';
     }
     if (!$requiresRoom) {
         $gymOnly = false;
+        $campusOnly = false;
     }
 
     if ($departmentId !== '') {
@@ -818,6 +847,7 @@ function validateSubjectInput(array $input, bool $requireAll = true): array
         'labSessionCount' => $labSessionCount,
         'preferredRoomType' => $preferredRoomType,
         'gymOnly' => $gymOnly,
+        'campusOnly' => $campusOnly,
         'requiresRoom' => $requiresRoom,
         'departmentCreated' => $departmentCreated,
     ];
@@ -883,11 +913,11 @@ function createSubject(array $input): array
         'INSERT INTO subject
             (uid, departmentId, servingDepartmentId, code, title, yearLevel, semester,
              curriculumYear, curriculumId, subjectType, units, lectureHours, labHours, labSessionCount,
-             preferredRoomType, gymOnly, requiresRoom, status, createdAt)
+             preferredRoomType, gymOnly, campusOnly, requiresRoom, status, createdAt)
          VALUES
             (:uid, :departmentId, :servingDepartmentId, :code, :title, :yearLevel, :semester,
              :curriculumYear, :curriculumId, :subjectType, :units, :lectureHours, :labHours, :labSessionCount,
-             :preferredRoomType, :gymOnly, :requiresRoom, :status, NOW())'
+             :preferredRoomType, :gymOnly, :campusOnly, :requiresRoom, :status, NOW())'
     );
     $stmt->execute([
         ':uid' => $uid,
@@ -906,6 +936,7 @@ function createSubject(array $input): array
         ':labSessionCount' => $data['labSessionCount'],
         ':preferredRoomType' => $data['preferredRoomType'],
         ':gymOnly' => $data['gymOnly'] ? 1 : 0,
+        ':campusOnly' => $data['campusOnly'] ? 1 : 0,
         ':requiresRoom' => $data['requiresRoom'] ? 1 : 0,
         ':status' => SUBJECT_STATUS_ACTIVE,
     ]);
@@ -979,6 +1010,9 @@ function updateSubject(string $subjectId, array $input): array
         'gymOnly' => array_key_exists('gymOnly', $input)
             ? $input['gymOnly']
             : ($existing['gymOnly'] ?? false),
+        'campusOnly' => array_key_exists('campusOnly', $input)
+            ? $input['campusOnly']
+            : ($existing['campusOnly'] ?? false),
         'requiresRoom' => array_key_exists('requiresRoom', $input)
             ? $input['requiresRoom']
             : ($existing['requiresRoom'] ?? true),
@@ -1010,6 +1044,7 @@ function updateSubject(string $subjectId, array $input): array
              labSessionCount = :labSessionCount,
              preferredRoomType = :preferredRoomType,
              gymOnly = :gymOnly,
+             campusOnly = :campusOnly,
              requiresRoom = :requiresRoom
          WHERE uid = :uid'
     );
@@ -1029,6 +1064,7 @@ function updateSubject(string $subjectId, array $input): array
         ':labSessionCount' => $data['labSessionCount'],
         ':preferredRoomType' => $data['preferredRoomType'],
         ':gymOnly' => $data['gymOnly'] ? 1 : 0,
+        ':campusOnly' => $data['campusOnly'] ? 1 : 0,
         ':requiresRoom' => $data['requiresRoom'] ? 1 : 0,
         ':uid' => $subjectId,
     ]);

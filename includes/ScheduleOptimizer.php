@@ -1670,6 +1670,9 @@ function optimizerRoomsForSubject(array $rooms, array $subject, int $expectedHea
     $match = static function (array $room) use ($preferred): bool {
         $family = roomBuildingFamily($room);
         if ($preferred === 'GYM') {
+            return $family === 'GYM';
+        }
+        if ($preferred === 'CAMPUS') {
             return $family === 'GYM' || $family === 'CAMPUS';
         }
         if ($preferred === 'LAB') {
@@ -2434,6 +2437,9 @@ function optimizerRoomFamilyMatchesSession(array $room, array $session): bool
     $preferred = strtoupper(trim((string) ($session['preferredRoomType'] ?? 'LECTURE')));
     $family = roomBuildingFamily($room);
     if ($preferred === 'GYM') {
+        return $family === 'GYM';
+    }
+    if ($preferred === 'CAMPUS') {
         return $family === 'GYM' || $family === 'CAMPUS';
     }
     if ($preferred === 'LAB') {

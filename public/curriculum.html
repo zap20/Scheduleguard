@@ -11,7 +11,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=redesign-1" />
+    <link rel="stylesheet" href="css/app.css?v=venue-6" />
     <script src="js/theme-boot.js"></script>
   </head>
   <body>
@@ -43,8 +43,8 @@
             <h2>Subjects</h2>
             <p class="panel-sub">
               Define major and minor subjects with lecture/lab hours. Lecture meetings use MST
-              rooms; lab meetings use lab rooms. Turn on <strong>Gym only</strong> for PE / PATHFIT,
-              or turn off <strong>Needs a room</strong> for OJT. Lab totals longer than 3 hours are
+              rooms; lab meetings use lab rooms. Set a <strong>Room restriction</strong> for PE / PATHFIT (Gym),
+              campus-ground subjects, or OJT (no room). Lab totals longer than 3 hours are
               split into two day-sessions when a schedule is created.
             </p>
           </div>
@@ -426,22 +426,41 @@
             longer than 3h are split into two day-sessions when a schedule is created.
           </p>
 
-          <div class="flag-toggle-row">
-            <label class="flag-toggle">
-              <input id="subject-gymOnly" name="gymOnly" type="checkbox" />
-              <span>
-                <strong>Gym only</strong>
-                Enable for PE / PATHFIT. This subject is scheduled in GYM rooms only.
+          <fieldset class="venue-field">
+            <legend>Room restriction</legend>
+            <p class="field-hint">Where must this subject be held? It is scheduled only in matching rooms.</p>
+            <div class="venue-grid">
+            <label class="venue-option">
+              <input type="radio" name="subject-venue" value="any" checked />
+              <span class="venue-card">
+                <span class="venue-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V8l9-5 9 5v13M9 21v-6h6v6"/></svg></span>
+                <span class="venue-text"><strong>Regular rooms</strong><small>Lecture in MST/JST, lab in computer labs.</small></span>
               </span>
             </label>
-            <label class="flag-toggle">
-              <input id="subject-requiresRoom" name="requiresRoom" type="checkbox" checked />
-              <span>
-                <strong>Needs a room</strong>
-                Leave on for classroom subjects. Turn off for OJT / practicum (no room assigned).
+            <label class="venue-option">
+              <input type="radio" name="subject-venue" value="gym" />
+              <span class="venue-card">
+                <span class="venue-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8v8M3 10v4M18 8v8M21 10v4M6 12h12"/></svg></span>
+                <span class="venue-text"><strong>Gym only</strong><small>GYM rooms only. For PE / PATHFIT.</small></span>
               </span>
             </label>
-          </div>
+            <label class="venue-option">
+              <input type="radio" name="subject-venue" value="campus" />
+              <span class="venue-card">
+                <span class="venue-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/></svg></span>
+                <span class="venue-text"><strong>Campus grounds</strong><small>Gym, Field, SEAIT or other campus venues only.</small></span>
+              </span>
+            </label>
+            <label class="venue-option">
+              <input type="radio" name="subject-venue" value="none" />
+              <span class="venue-card">
+                <span class="venue-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l14 14M12 3a9 9 0 100 18 9 9 0 000-18z"/></svg></span>
+                <span class="venue-text"><strong>No room</strong><small>OJT / practicum. Gets a time, no room.</small></span>
+              </span>
+            </label>
+            </div>
+            <p class="venue-note" id="subject-venue-note"></p>
+          </fieldset>
 
           <div class="modal-actions">
             <button type="button" class="btn btn-secondary" id="subject-cancel">Cancel</button>
@@ -455,6 +474,6 @@
     <script src="js/auth.js?v=20260818-curric1"></script>
     <script src="js/attendance-common.js?v=20260818-curric1"></script>
     <script src="js/shell.js?v=redesign-1"></script>
-    <script src="js/curriculum.js?v=curric-status-toggle-1"></script>
+    <script src="js/curriculum.js?v=venue-7"></script>
   </body>
 </html>

@@ -42,7 +42,7 @@
   const bodyEl = document.getElementById("schedule-body");
   const listPanel = document.getElementById("list-panel");
 
-  let browseMode = "room"; // room | faculty
+  let browseMode = "faculty"; // room | faculty (opens on faculty)
   let allRows = [];
   let roomsCatalog = [];
   let facultyCatalog = [];
@@ -410,6 +410,69 @@
     return card;
   }
 
+  // Load meter: filled part = current load, tick = minimum, track end = maximum.
+  function facultyMeterHtml(card) {
+    const min = Number(card.minLoad) || 8;
+    const max = Math.max(Number(card.maxLoad) || 9, min);
+    const load = Number(card.teachingLoad) || 0;
+    const fill = Math.max(0, Math.min(100, (load / max) * 100));
+    const tick = Math.max(0, Math.min(100, (min / max) * 100));
+    return (
+      '<span class="fac-meter" aria-hidden="true">' +
+      '<span class="fac-meter__fill' +
+      (load >= min ? " is-met" : "") +
+      '" style="width:' +
+      fill +
+      '%"></span>' +
+      '<span class="fac-meter__tick" style="left:' +
+      tick +
+      '%"></span></span>' +
+      '<span class="fac-meter__scale">minimum ' +
+      escapeHtml(String(min)) +
+      " · maximum " +
+      escapeHtml(String(max)) +
+      "</span>"
+    );
+  }
+
+  // Detail header: current load against the allowed range, with a status line.
+  function facultyLoadSummaryHtml(load, min, max) {
+    const lo = Number(min) || 8;
+    const hi = Math.max(Number(max) || 9, lo);
+    const value = Number(load) || 0;
+    const rounded = Math.round(value * 10) / 10;
+    let status;
+    let state = "ok";
+    if (value + 1e-9 >= hi) {
+      status = "At the maximum of " + hi + ".";
+      state = "full";
+    } else if (value + 1e-9 >= lo) {
+      status = "Minimum met. Room for " + Math.round((hi - value) * 10) / 10 + " more load.";
+    } else {
+      status = "Below the minimum of " + lo + ". Needs " + Math.round((lo - value) * 10) / 10 + " more.";
+      state = "low";
+    }
+    return (
+      '<div class="fac-summary fac-summary--' +
+      state +
+      '"><div class="fac-summary__top"><span class="fac-summary__value">' +
+      escapeHtml(String(rounded)) +
+      '</span><span class="fac-summary__range">of ' +
+      escapeHtml(String(lo)) +
+      " to " +
+      escapeHtml(String(hi)) +
+      ' allowed</span></div><span class="fac-meter fac-meter--lg" aria-hidden="true"><span class="fac-meter__fill' +
+      (value + 1e-9 >= lo ? " is-met" : "") +
+      '" style="width:' +
+      Math.max(0, Math.min(100, (value / hi) * 100)) +
+      '%"></span><span class="fac-meter__tick" style="left:' +
+      Math.max(0, Math.min(100, (lo / hi) * 100)) +
+      '%"></span></span><div class="fac-summary__status" role="status">' +
+      escapeHtml(status) +
+      "</div></div>"
+    );
+  }
+
   function facultyCardEyebrow(card) {
     const emp = card.employmentLabel || "Full-time";
     if (card.hasConflict) {
@@ -559,6 +622,7 @@
           : card.title
       ) +
       "</span>" +
+      (card.kind === "faculty" ? facultyMeterHtml(card) : "") +
       '<span class="schedule-pick-card__stat">' +
       escapeHtml(status) +
       "</span>" +
@@ -626,6 +690,31 @@
 
   function facultyHasNoLoad(card) {
     return (Number(card.teachingLoad) || 0) <= 0.001 || !(card.rows && card.rows.length);
+  }
+
+  // Summary tiles above the load command: how many have a load, how many do not.
+  function renderLoadTiles() {
+    const cards = buildFacultyCards(allRows);
+    const noLoad = cards.filter(facultyHasNoLoad).length;
+    const withLoad = cards.length - noLoad;
+    const withEl = document.getElementById("tile-with-load");
+    const noEl = document.getElementById("tile-no-load");
+    if (!withEl || !noEl) return;
+    withEl.textContent = String(withLoad);
+    noEl.textContent = String(noLoad);
+    document.getElementById("tile-with-load-sub").textContent = "of " + cards.length + " in your department";
+  }
+
+  async function loadTbfTile() {
+    const el = document.getElementById("tile-load-left");
+    if (!el) return;
+    try {
+      const res = await Api.api("/schedules/tbf-summary.php");
+      const total = res && res.data && res.data.summary ? Number(res.data.summary.totalLoad) : NaN;
+      el.textContent = isFinite(total) ? String(Math.round(total * 100) / 100) : "—";
+    } catch (err) {
+      el.textContent = "—";
+    }
   }
 
   function syncFacultyNoLoadChip(facultyCards) {
@@ -895,11 +984,51 @@
       facultyId: facultyIdForSchedule(scheduleIdTrim),
     };
     if (removeLoadSummary) {
-      removeLoadSummary.textContent = "Remove " + pendingRemoveLoad.label + "?";
+      // Removing or moving takes the whole offering (same subject and block), not one slot.
+      const seed = allRows.find(function (r) {
+        return String(r.uid) === scheduleIdTrim;
+      });
+      let groupText = "";
+      if (seed) {
+        const key = offeringGroupKey(seed);
+        const group = allRows.filter(function (r) {
+          return String(r.facultyId) === String(seed.facultyId) && offeringGroupKey(r) === key;
+        });
+        const times = group.slice(0, 6).map(function (r) {
+          return (
+            String(r.day || "").slice(0, 3) +
+            " " +
+            String(r.startTime || "").slice(0, 5) +
+            "–" +
+            String(r.endTime || "").slice(0, 5)
+          );
+        });
+        groupText =
+          " This takes all " +
+          group.length +
+          " meeting" +
+          (group.length === 1 ? "" : "s") +
+          " of this subject and block: " +
+          times.join(", ") +
+          (group.length > times.length ? " and " + (group.length - times.length) + " more" : "") +
+          ".";
+      }
+      removeLoadSummary.textContent = "Remove " + pendingRemoveLoad.label + "?" + groupText;
     }
     const tbfRadio = document.querySelector('input[name="remove-load-mode"][value="tbf"]');
     if (tbfRadio) tbfRadio.checked = true;
     fillRemoveLoadFacultySelect(pendingRemoveLoad.facultyId);
+    // Only offer faculty who are free at every meeting of this subject and block.
+    if (removeFacultySearch) removeFacultySearch.setAllowed([]);
+    Api.api("/schedules/available-faculty.php?scheduleId=" + encodeURIComponent(scheduleIdTrim))
+      .then(function (res) {
+        if (!pendingRemoveLoad || pendingRemoveLoad.scheduleId !== scheduleIdTrim) return;
+        const ids = res && res.data ? res.data.facultyIds : null;
+        removeFacultySearch.setAllowed(Array.isArray(ids) ? ids : null);
+      })
+      .catch(function () {
+        removeFacultySearch.setAllowed(null);
+      });
     if (removeLoadFacultySelect) removeLoadFacultySelect.value = "";
     showRemoveLoadModalError("");
     syncRemoveLoadFacultyVisibility();
@@ -954,13 +1083,17 @@
         const result = (res && res.data && res.data.result) || {};
         closeRemoveLoadModal();
         await refreshAfterLoadChange();
+        const moved = Number(result.updatedMeetings) || 1;
         const when =
-          result.day && result.startTime
-            ? " (" + result.day + " " + result.startTime + ")"
-            : "";
+          (result.blockName ? " · " + result.blockName : "") +
+          " (" +
+          moved +
+          " meeting" +
+          (moved === 1 ? "" : "s") +
+          ")";
         showLoadChangeSuccess(
           "Moved " +
-            (result.subjectCode || "meeting") +
+            (result.subjectCode || "offering") +
             when +
             " from " +
             (result.fromFacultyName || "faculty") +
@@ -979,10 +1112,14 @@
       closeRemoveLoadModal();
       await refreshAfterLoadChange();
       if (result.subjectCode) {
+        const removed = Number(result.updatedMeetings) || 1;
         const when =
-          result.day && result.startTime
-            ? " (" + result.day + " " + result.startTime + ")"
-            : "";
+          (result.blockName ? " · " + result.blockName : "") +
+          " (" +
+          removed +
+          " meeting" +
+          (removed === 1 ? "" : "s") +
+          ")";
         showLoadChangeSuccess("Removed " + result.subjectCode + when + " → TBF.");
       }
     } catch (err) {
@@ -1091,6 +1228,13 @@
     cardsView.hidden = true;
     detailView.hidden = false;
     listPanel.hidden = false;
+    const createPanel = document.getElementById("load-command-panel");
+    if (createPanel) createPanel.hidden = true;
+    if (kind === "faculty") {
+      planOpen(id);
+    } else {
+      planClose();
+    }
 
     detailTitle.textContent = title;
     if (kind === "faculty") {
@@ -1103,7 +1247,9 @@
       const maxLoad =
         fac && fac.maxLoad != null ? Number(fac.maxLoad) : 9;
       const overCap = tl.load + 1e-9 >= maxLoad;
+      const minLoad = fac && fac.minLoad != null ? Number(fac.minLoad) : 8;
       detailSub.innerHTML =
+        facultyLoadSummaryHtml(tl.load, minLoad, maxLoad) +
         (overCap
           ? '<div class="load-cap-warning" style="margin-bottom:0.5rem">Teaching load is <strong>' +
             escapeHtml(formatLoadExact(tl.load)) +
@@ -1139,8 +1285,12 @@
       }
     }
     if (!rows.length) {
-      gridEl.innerHTML = "";
-      emptyEl.hidden = false;
+      if (kind === "faculty") {
+        renderFacultyPlanGrid();
+      } else {
+        gridEl.innerHTML = "";
+        emptyEl.hidden = false;
+      }
       bodyEl.innerHTML = "";
       return;
     }
@@ -1148,9 +1298,12 @@
     emptyEl.hidden = true;
     gridEl.innerHTML =
       (kind === "room" ? roomPageBarHtml(pages, currentRoomPage, room) : "") +
-      window.renderScheduleGrid(toGridBlocks(visibleRows), {
-        clickable: kind === "faculty",
-      });
+      window.renderScheduleGrid(
+        toGridBlocks(visibleRows).concat(kind === "faculty" ? plannedGridBlocks() : []),
+        {
+          clickable: kind === "faculty",
+        }
+      );
     if (kind === "room") {
       bindRoomPageButtons();
     }
@@ -1242,6 +1395,9 @@
     cardsView.hidden = false;
     gridEl.innerHTML = "";
     bodyEl.innerHTML = "";
+    const createPanel = document.getElementById("load-command-panel");
+    if (createPanel) createPanel.hidden = false;
+    planClose();
   }
 
   async function loadCatalogs() {
@@ -1300,6 +1456,8 @@
       }
       showCards();
       renderCards();
+      renderLoadTiles();
+      loadTbfTile();
       await refreshScheduleNavBadges();
     } catch (err) {
       alertEl.textContent = err.message || "Unable to load faculty schedules.";
@@ -1338,24 +1496,12 @@
   if (detailAddLoadBtn) {
     detailAddLoadBtn.addEventListener("click", function () {
       if (currentDetailKind !== "faculty" || !currentDetailId) return;
-      const fac = facultyCatalog.find(function (f) {
-        return String(f.uid) === String(currentDetailId);
-      });
-      if (fac) {
-        loadFacultySearch.selectFaculty(fac);
-      } else {
-        const select = document.getElementById("load-faculty-id");
-        if (select) select.value = String(currentDetailId);
+      const card = document.getElementById("plan-add");
+      if (card && card.scrollIntoView) {
+        card.scrollIntoView({ behavior: "smooth", block: "start" });
       }
-      const input = document.getElementById("load-command-text");
-      if (input) {
-        input.placeholder = "e.g. 3 loads  or  3 loads 5pm up  or  3 loads 7 am to 9 am";
-        input.focus();
-      }
-      const panel = document.getElementById("load-command-panel");
-      if (panel && panel.scrollIntoView) {
-        panel.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
+      const input = document.getElementById("plan-command");
+      if (input) input.focus();
     });
   }
 
@@ -1646,6 +1792,7 @@
     }
     let activeIndex = -1;
     let excludeId = "";
+    let allowedIds = null;
 
     function findById(uid) {
       return facultyCatalog.find(function (f) {
@@ -1672,6 +1819,7 @@
       const q = searchInput.value.trim().toLowerCase();
       const selected = findById(idInput.value);
       let list = facultyCatalog.filter(function (f) {
+        if (allowedIds && allowedIds.indexOf(String(f.uid)) === -1) return false;
         return String(f.uid) !== String(excludeId);
       });
       if (!(selected && searchInput.value.trim() === optionLabel(selected)) && q) {
@@ -1706,7 +1854,12 @@
         return;
       }
       if (!list.length) {
-        resultsEl.innerHTML = '<li class="student-search-empty">No matching faculty.</li>';
+        resultsEl.innerHTML =
+          '<li class="student-search-empty">' +
+          (allowedIds && !allowedIds.length
+            ? "No other faculty is free at all of this subject&rsquo;s times."
+            : "No matching faculty.") +
+          "</li>";
         resultsEl.hidden = false;
         return;
       }
@@ -1823,6 +1976,13 @@
       },
       setExclude: function (id) {
         excludeId = String(id || "");
+      },
+      setAllowed: function (ids) {
+        allowedIds = Array.isArray(ids)
+          ? ids.map(function (x) {
+              return String(x);
+            })
+          : null;
       },
       clear: function () {
         idInput.value = "";
@@ -2286,6 +2446,684 @@
       await refreshScheduleNavBadges();
     } catch (err) {
       showLoadError(err.message || "Assign failed.");
+    }
+  });
+
+  // ---------- Plan a load (faculty detail) ----------
+  // Command or manual subject picks fill one plan; "Load after this plan" sums it up.
+  const planLayoutEl = document.getElementById("plan-layout");
+  const planAddEl = document.getElementById("plan-add");
+  const planAsideEl = document.getElementById("plan-aside");
+  const planOfferingsEl = document.getElementById("plan-offerings");
+  const planAlertEl = document.getElementById("plan-alert");
+  const planCommandEl = document.getElementById("plan-command");
+  const planParseForm = document.getElementById("plan-parse-form");
+  const planParseBtn = document.getElementById("plan-parse-btn");
+  const planSearchEl = document.getElementById("plan-subject-search");
+  const planResultsEl = document.getElementById("plan-subject-results");
+
+  let planFacultyId = "";
+  let planCandidates = []; // offerings the Dean can pick from
+  let planSelected = {}; // offeringKey -> true
+  let planSuggested = {}; // offeringKey -> true (system choice for a command)
+  let planSubjects = []; // subject codes added by hand
+  let planFlash = "";
+  let planBusy = false;
+  let planSearchTimer = null;
+  let planShowAll = false; // also list command offerings the system did not suggest
+
+  function planFaculty() {
+    return (
+      facultyCatalog.find(function (f) {
+        return String(f.uid) === String(planFacultyId);
+      }) || null
+    );
+  }
+
+  function planCurrentLoad() {
+    const tl = teachingLoad(withoutOverlappingMeetings(rowsForCard("faculty", planFacultyId)));
+    return Number(tl.load) || 0;
+  }
+
+  function planRange() {
+    const fac = planFaculty();
+    const min = facultyMinLoadOf(fac);
+    const maxRaw = fac && fac.maxLoad != null ? Number(fac.maxLoad) : 9;
+    return { min: min, max: Math.max(maxRaw, min) };
+  }
+
+  function planMinutes(value) {
+    const parts = String(value || "").slice(0, 5).split(":");
+    return (Number(parts[0]) || 0) * 60 + (Number(parts[1]) || 0);
+  }
+
+  function planChosen() {
+    return planCandidates.filter(function (o) {
+      return planSelected[String(o.offeringKey)];
+    });
+  }
+
+  // Pairs of chosen offerings that meet at the same time on the same day.
+  function planConflicts(chosen) {
+    const out = [];
+    for (let i = 0; i < chosen.length; i += 1) {
+      for (let j = i + 1; j < chosen.length; j += 1) {
+        const a = meetingRowsFromOffering(chosen[i]);
+        const b = meetingRowsFromOffering(chosen[j]);
+        let clash = false;
+        a.forEach(function (x) {
+          b.forEach(function (y) {
+            if (
+              x.day === y.day &&
+              planMinutes(x.startTime) < planMinutes(y.endTime) &&
+              planMinutes(y.startTime) < planMinutes(x.endTime)
+            ) {
+              clash = true;
+            }
+          });
+        });
+        if (clash) out.push([chosen[i], chosen[j]]);
+      }
+    }
+    return out;
+  }
+
+  function planOfferingName(o) {
+    return (o.subjectCode || "") + " · " + (o.blockLabel || "offering");
+  }
+
+  function planTotals() {
+    const chosen = planChosen();
+    let load = 0;
+    let hours = 0;
+    let meetings = 0;
+    chosen.forEach(function (o) {
+      load += Number(o.load) || 0;
+      hours += Number(o.contactHours) || 0;
+      meetings += meetingRowsFromOffering(o).length;
+    });
+    const current = planCurrentLoad();
+    return {
+      chosen: chosen,
+      load: Math.round(load * 100) / 100,
+      hours: Math.round(hours * 100) / 100,
+      meetings: meetings,
+      current: current,
+      after: Math.round((current + load) * 100) / 100,
+      range: planRange(),
+      conflicts: planConflicts(chosen),
+    };
+  }
+
+  function showPlanMessage(text, kind) {
+    planAlertEl.className = "alert " + (kind === "success" ? "alert-success" : "alert-error");
+    planAlertEl.textContent = text;
+    planAlertEl.classList.add("show");
+  }
+
+  function hidePlanMessage() {
+    planAlertEl.classList.remove("show");
+  }
+
+  // Planned offerings drawn on the weekly grid next to the current meetings.
+  function plannedGridBlocks() {
+    if (!planFacultyId || !window.ScheduleGrid) return [];
+    return plannedOfferingsToGridBlocks(planChosen()).map(function (b) {
+      return {
+        day: b.day,
+        startTime: b.startTime,
+        endTime: b.endTime,
+        label: "Planned · " + b.label,
+        scheduleId: "",
+      };
+    });
+  }
+
+  function renderFacultyPlanGrid() {
+    if (currentDetailKind !== "faculty" || !currentDetailId) return;
+    const blocks = toGridBlocks(rowsForCard("faculty", currentDetailId)).concat(plannedGridBlocks());
+    if (!blocks.length) {
+      gridEl.innerHTML = "";
+      emptyEl.hidden = false;
+      return;
+    }
+    emptyEl.hidden = true;
+    gridEl.innerHTML = window.renderScheduleGrid(blocks, { clickable: true });
+  }
+
+  function renderPlanOfferings() {
+    if (!planCandidates.length) {
+      planOfferingsEl.innerHTML =
+        '<div class="plan-empty">No offerings in the plan yet. Write a command above, or search a subject to add its offerings.</div>';
+      return;
+    }
+    const conflictKeys = {};
+    planConflicts(planChosen()).forEach(function (pair) {
+      conflictKeys[String(pair[0].offeringKey)] = true;
+      conflictKeys[String(pair[1].offeringKey)] = true;
+    });
+    const order = [];
+    const groups = {};
+    let hiddenOthers = 0;
+    let anyOthers = false;
+    planCandidates.forEach(function (o, index) {
+      const key = String(o.offeringKey);
+      // After a command only the system's suggestion is listed; the rest sit behind a link.
+      if (o.planSource === "command" && !planSuggested[key] && !planSelected[key]) {
+        anyOthers = true;
+        if (!planShowAll) {
+          hiddenOthers += 1;
+          return;
+        }
+      }
+      const code = String(o.subjectCode || "Other");
+      if (!groups[code]) {
+        groups[code] = [];
+        order.push(code);
+      }
+      groups[code].push({ o: o, index: index });
+    });
+    planOfferingsEl.innerHTML = order
+      .map(function (code) {
+        const list = groups[code];
+        const first = list[0].o;
+        const manual = planSubjects.indexOf(code) !== -1;
+        return (
+          '<div class="plan-group"><div class="plan-group__head"><div><strong>' +
+          escapeHtml(code) +
+          "</strong> <span>" +
+          escapeHtml(first.subjectTitle || "") +
+          "</span></div>" +
+          (manual
+            ? '<button type="button" class="plan-group__remove" data-plan-remove-subject="' +
+              escapeHtml(code) +
+              '">Remove subject</button>'
+            : "") +
+          "</div>" +
+          list
+            .map(function (item) {
+              const o = item.o;
+              const key = String(o.offeringKey);
+              const on = !!planSelected[key];
+              const bad = !!conflictKeys[key];
+              const block = (o.yearLevel ? o.yearLevel + " · " : "") + (o.blockLabel || "—");
+              return (
+                '<div class="plan-row' +
+                (on ? " is-selected" : "") +
+                (bad ? " is-conflict" : "") +
+                '"><input type="checkbox" id="plan-o-' +
+                item.index +
+                '" data-plan-key="' +
+                escapeHtml(key) +
+                '"' +
+                (on ? " checked" : "") +
+                ' /><label for="plan-o-' +
+                item.index +
+                '" class="plan-row__body"><span class="plan-row__name">' +
+                escapeHtml(block) +
+                (planSuggested[key] ? ' <span class="plan-pill">Suggested</span>' : "") +
+                '</span><span class="plan-row__when">' +
+                escapeHtml(o.scheduleText || "—") +
+                "</span>" +
+                (bad
+                  ? '<span class="plan-row__warn">Overlaps another selected offering at the same time.</span>'
+                  : "") +
+                '</label><div class="plan-row__load">' +
+                escapeHtml(String(o.load != null ? o.load : "—")) +
+                " load<span>" +
+                escapeHtml(String(o.contactHours != null ? o.contactHours : "—")) +
+                " contact hours</span></div></div>"
+              );
+            })
+            .join("") +
+          "</div>"
+        );
+      })
+      .join("") +
+      (anyOthers
+        ? '<button type="button" class="plan-others" data-plan-toggle-others>' +
+          (planShowAll
+            ? "Hide other offerings"
+            : "Show " + hiddenOthers + " other offering" + (hiddenOthers === 1 ? "" : "s")) +
+          "</button>"
+        : "");
+  }
+
+  function renderPlanAside() {
+    const t = planTotals();
+    const min = t.range.min;
+    const max = t.range.max;
+    const afterValue = Math.round(t.after * 10) / 10;
+    let state = "ok";
+    let message = "Within the allowed range of " + min + " to " + max + ".";
+    if (!t.chosen.length) {
+      state = "idle";
+      message = "Nothing planned yet. Add an offering to see the new total.";
+    } else if (t.conflicts.length) {
+      state = "bad";
+      message = "Two selected offerings overlap. Uncheck one to continue.";
+    } else if (t.after > max + 1e-9) {
+      state = "bad";
+      message = "Above the maximum of " + max + ".";
+    } else if (t.after + 1e-9 < min) {
+      state = "low";
+      message = "Below the minimum of " + min + ". Needs " + Math.round((min - t.after) * 10) / 10 + " more.";
+    }
+    const blocked = planBusy || !t.chosen.length || t.conflicts.length > 0 || t.after > max + 1e-9;
+    const curPct = Math.max(0, Math.min(100, (t.current / max) * 100));
+    const addPct = Math.max(0, Math.min(100 - curPct, (t.load / max) * 100));
+    const tickPct = Math.max(0, Math.min(100, (min / max) * 100));
+    const fac = planFaculty();
+    planAsideEl.innerHTML =
+      '<h3 id="plan-aside-title" class="plan-aside__title">Load after this plan</h3>' +
+      (fac ? '<div class="plan-aside__who">' + escapeHtml(fac.fullName || "") + "</div>" : "") +
+      '<div class="plan-aside__big"><span class="plan-aside__value">' +
+      escapeHtml(String(afterValue)) +
+      '</span><span class="plan-aside__range">of ' +
+      escapeHtml(String(min)) +
+      " to " +
+      escapeHtml(String(max)) +
+      " allowed</span></div>" +
+      '<div class="plan-meter" aria-hidden="true"><span class="plan-meter__now" style="width:' +
+      curPct +
+      '%"></span><span class="plan-meter__add" style="left:' +
+      curPct +
+      "%;width:" +
+      addPct +
+      '%"></span><span class="plan-meter__tick" style="left:' +
+      tickPct +
+      '%"></span></div>' +
+      '<div class="plan-meter__scale"><span>0</span><span>minimum ' +
+      escapeHtml(String(min)) +
+      "</span><span>" +
+      escapeHtml(String(max)) +
+      "</span></div>" +
+      '<div class="plan-status plan-status--' +
+      state +
+      '" role="status">' +
+      escapeHtml(message) +
+      "</div>" +
+      '<dl class="plan-facts">' +
+      "<div><dt>Current load</dt><dd>" +
+      escapeHtml(String(Math.round(t.current * 100) / 100)) +
+      "</dd></div>" +
+      "<div><dt>Planned</dt><dd>+ " +
+      escapeHtml(String(t.load)) +
+      "</dd></div>" +
+      "<div><dt>Offerings</dt><dd>" +
+      t.chosen.length +
+      "</dd></div>" +
+      "<div><dt>Meetings</dt><dd>" +
+      t.meetings +
+      "</dd></div>" +
+      "<div><dt>Contact hours</dt><dd>" +
+      escapeHtml(String(t.hours)) +
+      " h</dd></div></dl>" +
+      '<div class="plan-aside__actions"><button type="button" class="btn" data-plan-confirm' +
+      (blocked ? " disabled" : "") +
+      ">" +
+      (planBusy ? "Assigning…" : "Confirm &amp; assign") +
+      '</button><button type="button" class="btn btn-secondary" data-plan-clear' +
+      (t.chosen.length || planCandidates.length ? "" : " disabled") +
+      ">Clear plan</button></div>";
+  }
+
+  function renderPlan() {
+    renderPlanOfferings();
+    renderPlanAside();
+    renderFacultyPlanGrid();
+  }
+
+  function resetPlan() {
+    planCandidates = [];
+    planSelected = {};
+    planSuggested = {};
+    planSubjects = [];
+    planShowAll = false;
+    if (planCommandEl) planCommandEl.value = "";
+    if (planSearchEl) planSearchEl.value = "";
+    if (planResultsEl) planResultsEl.hidden = true;
+    hidePlanMessage();
+  }
+
+  // Called by openDetail for a faculty card; keeps the plan when the same faculty is reopened.
+  function planOpen(facultyId) {
+    if (String(planFacultyId) !== String(facultyId)) {
+      planFacultyId = String(facultyId);
+      Object.keys(planAvail).forEach(function (k) {
+        delete planAvail[k];
+      });
+      resetPlan();
+    }
+    planAddEl.hidden = false;
+    planAsideEl.hidden = false;
+    planLayoutEl.classList.add("has-aside");
+    renderPlanOfferings();
+    renderPlanAside();
+    if (planFlash) {
+      showPlanMessage(planFlash, "success");
+      planFlash = "";
+    }
+  }
+
+  function planClose() {
+    planFacultyId = "";
+    resetPlan();
+    planAddEl.hidden = true;
+    planAsideEl.hidden = true;
+    planLayoutEl.classList.remove("has-aside");
+  }
+
+  function planAddCandidates(list, source, selectFn) {
+    const known = {};
+    planCandidates.forEach(function (o) {
+      known[String(o.offeringKey)] = true;
+    });
+    let added = 0;
+    (list || []).forEach(function (o) {
+      const key = String(o.offeringKey || "");
+      if (!key || known[key]) return;
+      known[key] = true;
+      planCandidates.push(Object.assign({}, o, { planSource: source }));
+      added += 1;
+      if (selectFn && selectFn(o)) planSelected[key] = true;
+    });
+    return added;
+  }
+
+  planParseForm.addEventListener("submit", async function (e) {
+    e.preventDefault();
+    hidePlanMessage();
+    const command = planCommandEl.value.trim();
+    if (!planFacultyId) return;
+    if (!command) {
+      showPlanMessage('Enter a command such as "3 loads" or "3 loads IT 322".', "error");
+      return;
+    }
+    const label = planParseBtn.textContent;
+    planParseBtn.disabled = true;
+    planParseBtn.textContent = "Planning…";
+    try {
+      const res = await Api.api("/schedules/parse-load-command.php", {
+        method: "POST",
+        body: JSON.stringify({ command: command, facultyId: planFacultyId }),
+      });
+      const parsed = res.data && res.data.parsed;
+      if (!parsed || !parsed.ready) {
+        showPlanMessage(
+          "Could not read that command. Try “3 loads”, “3 loads IT 322”, “3 loads 5pm up” or “3 loads 7 am to 9 am”.",
+          "error"
+        );
+        return;
+      }
+      if (res.data.previewError) {
+        showPlanMessage(res.data.previewError, "error");
+        return;
+      }
+      const preview = res.data.preview || {};
+      // A new command replaces the earlier command's offerings; manual ones stay.
+      planCandidates = planCandidates.filter(function (o) {
+        return o.planSource !== "command";
+      });
+      Object.keys(planSuggested).forEach(function (k) {
+        delete planSelected[k];
+      });
+      planSuggested = {};
+      planShowAll = false;
+      const suggested = (preview.suggestedOfferingKeys || []).map(String);
+      const pick = true; // suggested offerings start ticked; the Dean can untick
+      suggested.forEach(function (k) {
+        planSuggested[k] = true;
+      });
+      const added = planAddCandidates(preview.allOfferings || [], "command", function (o) {
+        return pick && suggested.indexOf(String(o.offeringKey)) !== -1;
+      });
+      renderPlan();
+      if (!added) {
+        showPlanMessage("No conflict-free offerings matched that command.", "error");
+      } else if (preview.shortageNotice) {
+        showPlanMessage(preview.shortageNotice, "error");
+      }
+    } catch (err) {
+      showPlanMessage(err.message || "Could not plan that command.", "error");
+    } finally {
+      planParseBtn.disabled = false;
+      planParseBtn.textContent = label || "Plan suitable schedule";
+    }
+  });
+
+  // Conflict-free TBF offerings of a subject for the faculty being planned (cached per faculty).
+  const planAvail = {};
+
+  function planOfferingsFor(code) {
+    const cacheKey = planFacultyId + "|" + code;
+    if (!planAvail[cacheKey]) {
+      planAvail[cacheKey] = Api.api(
+        "/schedules/load-offerings.php?facultyId=" +
+          encodeURIComponent(planFacultyId) +
+          "&subjectCode=" +
+          encodeURIComponent(code)
+      ).then(
+        function (res) {
+          return {
+            offerings: (res.data && res.data.offerings) || [],
+            skipped: res.data && res.data.conflictSkipped ? Number(res.data.conflictSkipped) : 0,
+          };
+        },
+        function (err) {
+          delete planAvail[cacheKey];
+          throw err;
+        }
+      );
+    }
+    return planAvail[cacheKey];
+  }
+
+  function renderSubjectResults(subjects, query) {
+    if (!subjects.length) {
+      planResultsEl.innerHTML =
+        '<li class="plan-results__empty">No subject with available offerings matches “' +
+        escapeHtml(query || "") +
+        "”.</li>";
+    } else {
+      planResultsEl.innerHTML = subjects
+        .map(function (s) {
+          const added = planSubjects.indexOf(s.code) !== -1;
+          return (
+            '<li><button type="button" role="option" data-plan-subject="' +
+            escapeHtml(s.code) +
+            '"' +
+            (added ? " disabled" : "") +
+            "><strong>" +
+            escapeHtml(s.code) +
+            "</strong> <span>" +
+            escapeHtml(s.title || "") +
+            "</span> <em>" +
+            (added ? "added" : s.availableCount + " available") +
+            "</em>" +
+            "</button></li>"
+          );
+        })
+        .join("");
+    }
+    planResultsEl.hidden = false;
+    planSearchEl.setAttribute("aria-expanded", "true");
+  }
+
+  function closeSubjectResults() {
+    planResultsEl.hidden = true;
+    planSearchEl.setAttribute("aria-expanded", "false");
+  }
+
+  async function searchPlanSubjects(query) {
+    try {
+      const res = await Api.api("/subjects/list.php?q=" + encodeURIComponent(query));
+      const seen = {};
+      const list = ((res.data && res.data.subjects) || []).filter(function (s) {
+        const code = String(s.code || "");
+        if (!code || seen[code]) return false;
+        seen[code] = true;
+        return true;
+      });
+      if (planSearchEl.value.trim() !== query) return;
+      planResultsEl.innerHTML = '<li class="plan-results__empty">Checking available offerings…</li>';
+      planResultsEl.hidden = false;
+      const checked = await Promise.all(
+        list.slice(0, 10).map(function (subject) {
+          return planOfferingsFor(subject.code).then(
+            function (info) {
+              return Object.assign({}, subject, { availableCount: info.offerings.length });
+            },
+            function () {
+              return null;
+            }
+          );
+        })
+      );
+      if (planSearchEl.value.trim() !== query) return;
+      renderSubjectResults(
+        checked.filter(function (s) {
+          return s && s.availableCount > 0;
+        }),
+        query
+      );
+    } catch (err) {
+      planResultsEl.innerHTML = '<li class="plan-results__empty">Search failed.</li>';
+      planResultsEl.hidden = false;
+    }
+  }
+
+  planSearchEl.addEventListener("input", function () {
+    window.clearTimeout(planSearchTimer);
+    const query = planSearchEl.value.trim();
+    if (query.length < 2) {
+      closeSubjectResults();
+      return;
+    }
+    planSearchTimer = window.setTimeout(function () {
+      searchPlanSubjects(query);
+    }, 250);
+  });
+
+  document.addEventListener("click", function (ev) {
+    if (!ev.target.closest || ev.target.closest(".plan-search")) return;
+    closeSubjectResults();
+  });
+
+  async function planAddSubject(code) {
+    if (!planFacultyId || planSubjects.indexOf(code) !== -1) return;
+    hidePlanMessage();
+    try {
+      const info = await planOfferingsFor(code);
+      const list = info.offerings;
+      if (!list.length) {
+        const skipped = info.skipped;
+        showPlanMessage(
+          "No conflict-free offerings of " +
+            code +
+            " for this faculty" +
+            (skipped ? " (" + skipped + " clash with the current schedule)." : "."),
+          "error"
+        );
+        return;
+      }
+      planSubjects.push(code);
+      planAddCandidates(list, "manual", null);
+      planSearchEl.value = "";
+      closeSubjectResults();
+      renderPlan();
+    } catch (err) {
+      showPlanMessage(err.message || "Could not load offerings for " + code + ".", "error");
+    }
+  }
+
+  planResultsEl.addEventListener("click", function (ev) {
+    const btn = ev.target.closest ? ev.target.closest("[data-plan-subject]") : null;
+    if (!btn || btn.disabled) return;
+    planAddSubject(btn.getAttribute("data-plan-subject") || "");
+  });
+
+  planOfferingsEl.addEventListener("change", function (ev) {
+    const box = ev.target;
+    if (!box || !box.getAttribute || !box.hasAttribute("data-plan-key")) return;
+    const key = box.getAttribute("data-plan-key");
+    if (box.checked) planSelected[key] = true;
+    else delete planSelected[key];
+    hidePlanMessage();
+    renderPlan();
+  });
+
+  planOfferingsEl.addEventListener("click", function (ev) {
+    if (ev.target.closest && ev.target.closest("[data-plan-toggle-others]")) {
+      planShowAll = !planShowAll;
+      renderPlanOfferings();
+      return;
+    }
+    const btn = ev.target.closest ? ev.target.closest("[data-plan-remove-subject]") : null;
+    if (!btn) return;
+    const code = btn.getAttribute("data-plan-remove-subject");
+    planCandidates = planCandidates.filter(function (o) {
+      const keep = String(o.subjectCode || "Other") !== code;
+      if (!keep) delete planSelected[String(o.offeringKey)];
+      return keep;
+    });
+    planSubjects = planSubjects.filter(function (c) {
+      return c !== code;
+    });
+    renderPlan();
+  });
+
+  async function planConfirm() {
+    const t = planTotals();
+    if (planBusy || !t.chosen.length || t.conflicts.length || t.after > t.range.max + 1e-9) return;
+    planBusy = true;
+    hidePlanMessage();
+    renderPlanAside();
+    const target = Math.max(1, Math.ceil(t.current + t.load - 1e-9));
+    const facultyId = planFacultyId;
+    try {
+      const res = await Api.api("/schedules/assign-load-command.php", {
+        method: "POST",
+        body: JSON.stringify({
+          command: target + " loads",
+          facultyId: facultyId,
+          offeringKeys: t.chosen.map(function (o) {
+            return String(o.offeringKey);
+          }),
+        }),
+      });
+      const result = res.data && res.data.result;
+      planFlash = result
+        ? "Assigned " +
+          String(result.assignedLoad) +
+          " load (" +
+          (result.assignments || []).length +
+          " offering(s), " +
+          result.updatedMeetings +
+          " meeting(s)) to " +
+          (result.faculty && result.faculty.fullName ? result.faculty.fullName : "this faculty") +
+          "."
+        : "Load assigned.";
+      planFacultyId = "";
+      planBusy = false;
+      await load();
+      await refreshScheduleNavBadges();
+      openDetail("faculty", facultyId);
+    } catch (err) {
+      planBusy = false;
+      renderPlanAside();
+      showPlanMessage(err.message || "Assign failed.", "error");
+    }
+  }
+
+  planAsideEl.addEventListener("click", function (ev) {
+    if (ev.target.closest && ev.target.closest("[data-plan-confirm]")) {
+      planConfirm();
+      return;
+    }
+    if (ev.target.closest && ev.target.closest("[data-plan-clear]")) {
+      resetPlan();
+      renderPlan();
     }
   });
 

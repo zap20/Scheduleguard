@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/config/database.php';
 require_once __DIR__ . '/helpers.php';
+require_once __DIR__ . '/Term.php';
 
 const SYSTEM_SETTING_KEY = 'dean';
 
@@ -159,6 +160,43 @@ function saveSystemSettings(array $input): array
     ]);
 
     return $settings;
+}
+
+/**
+ * Make a school year + semester the active term. Every new schedule, class block,
+ * enrollment and import is recorded to it; other terms stay viewable.
+ *
+ * @return array{label:string,academicYear:int,semester:string,start:string,end:string}
+ */
+function saveActiveTerm(int $academicYear, string $semester): array
+{
+    $semester = trim($semester);
+    if ($academicYear < 2000 || $academicYear > 2100) {
+        throw new InvalidArgumentException('School year must be between 2000 and 2100.');
+    }
+    if (!in_array($semester, SCHEDULE_SEMESTERS, true)) {
+        throw new InvalidArgumentException('Semester must be 1, 2, or Summer.');
+    }
+    if (!systemSettingsTableExists()) {
+        throw new RuntimeException('System settings table is missing. Run database/migrate_system_settings.php.');
+    }
+
+    $stmt = db()->prepare(
+        'INSERT INTO systemSetting (settingKey, settingValue, updatedAt)
+         VALUES (:key, :value, NOW())
+         ON DUPLICATE KEY UPDATE settingValue = VALUES(settingValue), updatedAt = NOW()'
+    );
+    $stmt->execute([
+        ':key' => ACTIVE_TERM_SETTING_KEY,
+        ':value' => json_encode(
+            ['academicYear' => $academicYear, 'semester' => $semester],
+            JSON_UNESCAPED_UNICODE
+        ),
+    ]);
+
+    storedActiveTerm(true);
+
+    return currentTermWindow();
 }
 
 /**

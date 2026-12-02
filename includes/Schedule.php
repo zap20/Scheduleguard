@@ -648,6 +648,7 @@ function validateScheduleInput(array $input): array
             throw new InvalidArgumentException('Missing required fields: roomId.');
         }
         assertRoomExists($roomId);
+        assertRoomAllowedForSubject($roomId, $subject);
     } else {
         $roomId = '';
     }
@@ -710,6 +711,30 @@ function assertFacultyExists(string $facultyId): void
     }
     if (($row['status'] ?? '') !== 'Active') {
         throw new InvalidArgumentException('Faculty user is not active.');
+    }
+}
+
+/**
+ * Gym-only subjects need a GYM room; campus-only subjects need a campus venue (GYM, Field, SEAIT).
+ *
+ * @param array<string,mixed> $subject
+ */
+function assertRoomAllowedForSubject(string $roomId, array $subject): void
+{
+    $gym = subjectIsGymOnly($subject);
+    $campus = subjectIsCampusOnly($subject);
+    if (!$gym && !$campus) {
+        return;
+    }
+    $room = fetchRoomById($roomId);
+    $ok = $gym ? roomIsGymVenue($room) : roomIsCampusVenue($room);
+    if (!$ok) {
+        throw new InvalidArgumentException(sprintf(
+            '%s must be held in %s. Choose a %s room.',
+            (string) ($subject['code'] ?? 'This subject'),
+            $gym ? 'the gym' : 'a campus venue (Gym, Field or SEAIT)',
+            $gym ? 'GYM' : 'campus'
+        ));
     }
 }
 

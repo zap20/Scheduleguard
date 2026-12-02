@@ -887,6 +887,16 @@ function applyScheduleCommandSemesterDefault(array $parsed, ?string $semesterOve
         $parsed['semester'] = curriculumSemesterFromScheduleSemester($term['semester']);
     }
 
+    $activeTerm = currentTermWindow();
+    if ((string) ($parsed['scheduleSemester'] ?? '') !== $activeTerm['semester']) {
+        throw new InvalidArgumentException(sprintf(
+            'This command is for semester %s, but the active term is %s. '
+            . 'Change the active term in System settings to schedule another semester.',
+            (string) ($parsed['scheduleSemester'] ?? '?'),
+            $activeTerm['label']
+        ));
+    }
+
     if (empty($parsed['curriculumYear'])) {
         $parsed['curriculumYear'] = resolveDefaultCurriculumYear(
             (string) ($parsed['departmentId'] ?? ''),

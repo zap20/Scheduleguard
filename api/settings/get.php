@@ -13,5 +13,7 @@ requireRoles(['Dean']);
 
 jsonSuccess([
     'settings' => fetchSystemSettings(),
+    'activeTerm' => currentTermWindow(),
+    'semesters' => SCHEDULE_SEMESTERS,
     'weekdays' => SYSTEM_WEEKDAYS,
 ]);

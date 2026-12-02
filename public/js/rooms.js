@@ -64,35 +64,53 @@
       return;
     }
     emptyEl.hidden = true;
+    const order = [];
+    const byBuilding = {};
     rows.forEach(function (row) {
-      const tr = document.createElement("tr");
-      tr.innerHTML =
-        "<td><span class=\"status-badge " +
-        (row.roomType === "LAB" ? "status-late" : "status-present") +
-        '">' +
-        escapeHtml(row.roomType) +
-        "</span></td>" +
-        "<td>" +
-        escapeHtml(row.building) +
-        "</td>" +
-        "<td><strong>" +
-        escapeHtml(row.name) +
-        "</strong></td>" +
-        "<td>" +
-        escapeHtml(row.capacity) +
-        "</td>" +
-        "<td>" +
-        (row.allowOverlap
-          ? '<span class="status-badge status-present">On</span>'
-          : '<span class="status-badge">Off</span>') +
-        "</td>" +
-        '<td class="row-actions">' +
-        '<button type="button" class="btn btn-secondary btn-edit" data-uid="' +
-        escapeHtml(row.uid) +
-        '" style="width:auto;min-width:70px">Edit</button>' +
-        "</td>";
-      bodyEl.appendChild(tr);
+      const key = String(row.building || "");
+      if (!byBuilding[key]) {
+        byBuilding[key] = [];
+        order.push(key);
+      }
+      byBuilding[key].push(row);
     });
+    bodyEl.innerHTML = order
+      .map(function (building) {
+        const list = byBuilding[building];
+        return (
+          '<section class="room-group' +
+          (list.length > 8 ? " room-group--wide" : "") +
+          '" aria-label="' +
+          escapeHtml(building) +
+          ' rooms"><div class="room-group__head"><h3>' +
+          escapeHtml(building || "No building") +
+          '</h3><span class="room-group__count">' +
+          list.length +
+          (list.length === 1 ? " room" : " rooms") +
+          '</span></div><div class="room-tiles">' +
+          list
+            .map(function (row) {
+              return (
+                '<div class="room-tile"><div class="room-tile__top"><div class="room-tile__name">' +
+                escapeHtml(row.name) +
+                '</div><span class="room-tile__type' +
+                (row.roomType === "LAB" ? " room-tile__type--lab" : "") +
+                '">' +
+                escapeHtml(row.roomType) +
+                '</span></div><div class="room-tile__cap">Capacity ' +
+                escapeHtml(row.capacity) +
+                '</div><div class="room-tile__foot"><span class="room-tile__overlap">' +
+                (row.allowOverlap ? "Overlap on" : "") +
+                '</span><button type="button" class="btn btn-secondary btn-small btn-edit" data-uid="' +
+                escapeHtml(row.uid) +
+                '">Edit</button></div></div>'
+              );
+            })
+            .join("") +
+          "</div></section>"
+        );
+      })
+      .join("");
   }
 
   async function loadRooms() {

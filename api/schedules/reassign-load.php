@@ -3,7 +3,8 @@
 declare(strict_types=1);
 
 /**
- * Move one faculty meeting to another faculty.
+ * Move a faculty offering to another faculty: every meeting of that subject
+ * and block moves together.
  * Body: { "scheduleId": "...", "facultyId": "..." }
  */
 
@@ -37,11 +38,10 @@ logAudit(
     'ASSIGN',
     'faculty_load',
     sprintf(
-        'Reassigned %s (%s) %s %s from %s to %s.',
+        'Reassigned %s (%s), %d meeting(s), from %s to %s.',
         (string) $result['subjectCode'],
         (string) $result['blockName'],
-        (string) $result['day'],
-        (string) $result['startTime'],
+        (int) $result['updatedMeetings'],
         (string) $result['fromFacultyName'],
         (string) $result['toFacultyName']
     ),

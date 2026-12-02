@@ -8,6 +8,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/helpers.php';
+require_once __DIR__ . '/Term.php';
 
 /** @var list<string> */
 const ATTENDANCE_SYNC_STATUSES = ['Present', 'Late', 'WrongRoom', 'NoSchedule', 'Absent'];
@@ -368,7 +369,8 @@ function fetchCheckerMobileCaches(): array
 
     // One cache row per schedule meeting that is tied to a class block + faculty.
     // Local app keys capture on class_block id; scheduleId is included for mapping.
-    $blockStmt = db()->query(
+    $term = currentTermWindow();
+    $blockStmt = db()->prepare(
         "SELECT
             COALESCE(cb.uid, s.classBlockId) AS uid,
             s.uid AS scheduleId,
@@ -395,8 +397,14 @@ function fetchCheckerMobileCaches(): array
          WHERE s.facultyId IS NOT NULL
            AND s.classBlockId IS NOT NULL
            AND LOWER(s.status) = 'confirmed'
+           AND s.academicYear = :academicYear
+           AND s.semester = :semester
          ORDER BY s.day ASC, s.startTime ASC"
     );
+    $blockStmt->execute([
+        ':academicYear' => $term['academicYear'],
+        ':semester' => $term['semester'],
+    ]);
 
     $classBlocks = [];
     foreach ($blockStmt->fetchAll() as $row) {

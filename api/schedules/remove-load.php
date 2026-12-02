@@ -3,7 +3,8 @@
 declare(strict_types=1);
 
 /**
- * Remove one faculty meeting from load (returns that slot to TBF).
+ * Remove a faculty offering from load: every meeting of that subject and block
+ * (not just the clicked slot) goes back to TBF.
  * Body: { "scheduleId": "..." }
  */
 
@@ -33,7 +34,7 @@ logAudit(
     'UNASSIGN',
     'faculty_load',
     sprintf(
-        'Removed load of %s (%s) from %s — %d meeting returned to TBF.',
+        'Removed load of %s (%s) from %s — %d meeting(s) returned to TBF.',
         (string) $result['subjectCode'],
         (string) $result['blockName'],
         (string) $result['facultyName'],

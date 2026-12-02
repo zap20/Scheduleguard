@@ -1679,7 +1679,61 @@ function unassignFacultyFromScheduleIds(array $scheduleIds): int
 }
 
 /**
- * Remove one faculty meeting from load (returns that single slot to TBF).
+ * Every meeting of the same offering (same subject and class block) that the same
+ * faculty holds in the same term, including the meeting that was clicked.
+ *
+ * @param array<string,mixed> $seed
+ * @return list<string> schedule uids
+ */
+function facultyLoadOfferingScheduleIds(array $seed): array
+{
+    $ids = [(string) $seed['uid']];
+    $facultyId = trim((string) ($seed['facultyId'] ?? ''));
+    $subjectId = trim((string) ($seed['subjectId'] ?? ''));
+    if ($facultyId === '' || $subjectId === '') {
+        return $ids;
+    }
+
+    $sql = 'SELECT uid FROM schedule
+            WHERE facultyId = :facultyId
+              AND subjectId = :subjectId
+              AND academicYear = :academicYear
+              AND semester = :semester';
+    $params = [
+        ':facultyId' => $facultyId,
+        ':subjectId' => $subjectId,
+        ':academicYear' => (int) ($seed['academicYear'] ?? 0),
+        ':semester' => (string) ($seed['semester'] ?? ''),
+    ];
+
+    $classBlockId = trim((string) ($seed['classBlockId'] ?? ''));
+    $blockName = trim((string) ($seed['blockName'] ?? ''));
+    if ($classBlockId !== '') {
+        $sql .= ' AND classBlockId = :classBlockId';
+        $params[':classBlockId'] = $classBlockId;
+    } elseif ($blockName !== '') {
+        $sql .= " AND blockName = :blockName AND (classBlockId IS NULL OR classBlockId = '')";
+        $params[':blockName'] = $blockName;
+    } else {
+        // No block to group by: only the clicked meeting.
+        return $ids;
+    }
+
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+    foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $uid) {
+        $uid = (string) $uid;
+        if ($uid !== '' && !in_array($uid, $ids, true)) {
+            $ids[] = $uid;
+        }
+    }
+
+    return $ids;
+}
+
+/**
+ * Remove a faculty offering from load: every meeting of that subject and block
+ * goes back to TBF, not only the clicked slot.
  *
  * @return array{
  *   subjectCode:string,
@@ -1711,7 +1765,7 @@ function removeFacultyLoadOfferingByScheduleId(string $scheduleId): array
     }
 
     $blockName = trim((string) ($seed['blockName'] ?? ''));
-    $scheduleIds = [(string) $seed['uid']];
+    $scheduleIds = facultyLoadOfferingScheduleIds($seed);
     $updated = unassignFacultyFromScheduleIds($scheduleIds);
 
     return [
@@ -1781,7 +1835,8 @@ function reassignFacultyLoadOfferingByScheduleId(string $scheduleId, string $new
         throw new InvalidArgumentException('Selected faculty is not active.');
     }
 
-    $updated = assignFacultyToScheduleIds([(string) $seed['uid']], $newFacultyId);
+    $scheduleIds = facultyLoadOfferingScheduleIds($seed);
+    $updated = assignFacultyToScheduleIds($scheduleIds, $newFacultyId);
     $toName = trim((string) ($toUser['firstName'] ?? '') . ' ' . (string) ($toUser['lastName'] ?? ''));
 
     return [
@@ -1794,7 +1849,7 @@ function reassignFacultyLoadOfferingByScheduleId(string $scheduleId, string $new
         'fromFacultyName' => (string) ($seed['facultyName'] ?? $seed['instructor'] ?? ''),
         'toFacultyId' => $newFacultyId,
         'toFacultyName' => $toName,
-        'scheduleIds' => [(string) $seed['uid']],
+        'scheduleIds' => $scheduleIds,
         'updatedMeetings' => $updated,
         'day' => (string) ($seed['day'] ?? ''),
         'startTime' => substr((string) ($seed['startTime'] ?? ''), 0, 5),
@@ -2922,4 +2977,61 @@ function planFacultyLoadAssignment(
             ),
         'parsed' => $parsed,
     ];
+}
+
+/**
+ * Active faculty (other than the current holder) who are free at every meeting
+ * of the offering that contains $scheduleId.
+ *
+ * @return list<string> faculty uids
+ */
+function availableFacultyIdsForOffering(string $scheduleId, ?string $departmentId = null): array
+{
+    $seed = fetchScheduleById(trim($scheduleId));
+    if ($seed === null) {
+        throw new InvalidArgumentException('Schedule not found.');
+    }
+    $fromFacultyId = trim((string) ($seed['facultyId'] ?? ''));
+    $ids = facultyLoadOfferingScheduleIds($seed);
+    $rows = [];
+    foreach ($ids as $uid) {
+        $row = fetchScheduleById($uid);
+        if ($row !== null) {
+            $rows[] = $row;
+        }
+    }
+
+    $sql = "SELECT uid FROM userProfile WHERE role = 'Faculty' AND status = 'Active'";
+    $params = [];
+    if ($departmentId !== null) {
+        $sql .= ' AND departmentId = :departmentId';
+        $params[':departmentId'] = $departmentId;
+    }
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+
+    $free = [];
+    foreach ($stmt->fetchAll() as $f) {
+        $fid = (string) $f['uid'];
+        if ($fid === $fromFacultyId) {
+            continue;
+        }
+        try {
+            foreach ($rows as $row) {
+                assertFacultyAvailableAt(
+                    $fid,
+                    (string) $row['day'],
+                    (string) $row['startTime'],
+                    (string) $row['endTime'],
+                    (int) $row['academicYear'],
+                    (string) $row['semester'],
+                    $ids
+                );
+            }
+        } catch (InvalidArgumentException $e) {
+            continue;
+        }
+        $free[] = $fid;
+    }
+    return $free;
 }

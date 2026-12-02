@@ -514,6 +514,7 @@
         }),
       });
       document.getElementById("create-form").reset();
+      applyActiveTermToCreateForm();
       showSuccess("Draft schedule created.");
       await loadSchedules();
     } catch (err) {
@@ -836,14 +837,28 @@
     }
   });
 
+  // New schedules are always recorded to the active term (System settings).
+  let activeYear = "";
+  let activeSemester = "1";
+  function applyActiveTermToCreateForm() {
+    const yearEl = document.getElementById("create-academicYear");
+    const semesterEl = document.getElementById("create-semester");
+    yearEl.value = activeYear;
+    yearEl.readOnly = true;
+    semesterEl.value = activeSemester;
+    semesterEl.disabled = true;
+    yearEl.title = semesterEl.title = "Change the active term in System settings";
+  }
+
   loadLookups()
     .then(async function () {
       const bootstrap = await Api.api("/schedules/list.php");
       const term = bootstrap.data.term || {};
       const year = String(term.academicYear || new Date().getFullYear());
       const semester = term.semester || "1";
-      document.getElementById("create-academicYear").value = year;
-      document.getElementById("create-semester").value = semester;
+      activeYear = year;
+      activeSemester = semester;
+      applyActiveTermToCreateForm();
       document.getElementById("create-startTime").value = "07:00";
       document.getElementById("create-endTime").value = "08:30";
       document.getElementById("filter-academicYear").value = year;

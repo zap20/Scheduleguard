@@ -33,8 +33,32 @@
   const ownerSelect = document.getElementById("subject-departmentId");
   const labHoursInput = document.getElementById("subject-labHours");
   const lectureHoursInput = document.getElementById("subject-lectureHours");
-  const gymOnlyInput = document.getElementById("subject-gymOnly");
-  const requiresRoomInput = document.getElementById("subject-requiresRoom");
+  const venueNote = document.getElementById("subject-venue-note");
+  const VENUE_NOTES = {
+    any: "No restriction. A normal room is picked by lecture or lab hours.",
+    gym: "Every meeting is scheduled in a GYM room only. Any other room is refused.",
+    campus: "Every meeting is scheduled on campus grounds (Gym, Field, SEAIT) only. Classrooms are refused.",
+    none: "This subject gets a time slot but no room is assigned.",
+  };
+
+  function getVenue() {
+    const checked = document.querySelector('input[name="subject-venue"]:checked');
+    return checked ? checked.value : "any";
+  }
+
+  function setVenue(value) {
+    const radio = document.querySelector('input[name="subject-venue"][value="' + value + '"]');
+    if (radio) radio.checked = true;
+    if (venueNote) venueNote.textContent = VENUE_NOTES[getVenue()] || "";
+  }
+
+  function venueFromRow(row) {
+    if (!row) return "any";
+    if (row.requiresRoom === false) return "none";
+    if (row.gymOnly) return "gym";
+    if (row.campusOnly) return "campus";
+    return "any";
+  }
   const sessionHint = document.getElementById("subject-session-hint");
   const filterServing = document.getElementById("filter-servingDepartmentId");
 
@@ -167,9 +191,11 @@
         parts.push("Lab " + lab + "h in a lab room");
       }
     }
-    if (gymOnlyInput && gymOnlyInput.checked) {
+    if (getVenue() === "gym") {
       parts.push("GYM only");
-    } else if (requiresRoomInput && !requiresRoomInput.checked) {
+    } else if (getVenue() === "campus") {
+      parts.push("Campus grounds only");
+    } else if (getVenue() === "none") {
       parts.push("No room (OJT)");
     } else if (lec > 0) {
       parts.push("Lecture in MST");
@@ -190,23 +216,12 @@
   lectureHoursInput.addEventListener("input", syncSessionHint);
   labHoursInput.addEventListener("input", syncSessionHint);
 
-  function syncVenueFlags() {
-    if (!gymOnlyInput || !requiresRoomInput) return;
-    if (gymOnlyInput.checked) {
-      requiresRoomInput.checked = true;
-    }
-    if (!requiresRoomInput.checked) {
-      gymOnlyInput.checked = false;
-    }
-    syncSessionHint();
-  }
-
-  if (gymOnlyInput) {
-    gymOnlyInput.addEventListener("change", syncVenueFlags);
-  }
-  if (requiresRoomInput) {
-    requiresRoomInput.addEventListener("change", syncVenueFlags);
-  }
+  document.querySelectorAll('input[name="subject-venue"]').forEach(function (radio) {
+    radio.addEventListener("change", function () {
+      setVenue(getVenue());
+      syncSessionHint();
+    });
+  });
 
   function queryString() {
     const params = new URLSearchParams();
@@ -251,6 +266,174 @@
     return y * 10 + s;
   }
 
+  // Current semester from System settings (e.g. "1st Semester"); null = unknown, show all.
+  let currentSemester = null;
+
+  async function loadCurrentSemester() {
+    try {
+      const res = await Api.api("/settings/get.php");
+      const sem = res && res.data && res.data.activeTerm ? String(res.data.activeTerm.semester) : "";
+      const names = { "1": "1st Semester", "2": "2nd Semester", Summer: "Summer" };
+      currentSemester = names[sem] || null;
+    } catch (err) {
+      currentSemester = null;
+    }
+  }
+
+  function venueInfo(row) {
+    const lec = Number(row.lectureHours) || 0;
+    const lab = Number(row.labHours) || 0;
+    if (row.requiresRoom === false) {
+      return { cls: "none", label: "No room", detail: "Time only, no room" };
+    }
+    if (row.gymOnly) return { cls: "gym", label: "Gym", detail: "GYM rooms only" };
+    if (row.campusOnly) return { cls: "campus", label: "Campus", detail: "Gym, Field, SEAIT" };
+    let detail = "MST lecture room";
+    if (lec > 0 && lab > 0) detail = "MST lecture + lab room";
+    else if (lab > 0) detail = "Lab room";
+    return { cls: "regular", label: "Regular", detail: detail };
+  }
+
+  function venueChipHtml(info) {
+    return '<span class="venue-chip venue-chip--' + info.cls + '">' + escapeHtml(info.label) + "</span>";
+  }
+
+  function renderSubjectYearCards(rows, host) {
+    const byYear = {};
+    rows.forEach(function (row) {
+      const key = row.yearLevel || "Other";
+      if (!byYear[key]) byYear[key] = [];
+      byYear[key].push(row);
+    });
+    const keys = Object.keys(byYear).sort(function (a, b) {
+      return groupSortKey(a + " · 1st Semester") - groupSortKey(b + " · 1st Semester");
+    });
+    let html = '<p class="year-hint">Pick a year to see its subjects and where each one is held.</p><div class="year-grid">';
+    keys.forEach(function (key, i) {
+      const list = byYear[key];
+      const units = list.reduce(function (sum, r) {
+        return sum + (Number(r.units) || 0);
+      }, 0);
+      const sems = {};
+      list.forEach(function (r) {
+        sems[r.semester] = (sems[r.semester] || 0) + 1;
+      });
+      const semText = Object.keys(sems)
+        .sort(function (a, b) {
+          return groupSortKey("x · " + a) - groupSortKey("x · " + b);
+        })
+        .map(function (k) {
+          return k.replace(" Semester", " sem") + " " + sems[k];
+        })
+        .join(" · ");
+      const venues = {};
+      list.forEach(function (r) {
+        const v = venueInfo(r);
+        if (!venues[v.cls]) venues[v.cls] = { info: v, n: 0 };
+        venues[v.cls].n += 1;
+      });
+      const order = ["regular", "gym", "campus", "none"].filter(function (c) {
+        return venues[c];
+      });
+      html +=
+        '<button type="button" class="year-card" data-year="' + escapeHtml(key) + '">' +
+        '<span class="year-card-top"><span class="year-card-eyebrow">Year ' + (i + 1) + "</span>" +
+        '<span class="year-card-go" aria-hidden="true">&rarr;</span></span>' +
+        '<span class="year-card-name">' + escapeHtml(key) + "</span>" +
+        '<span class="year-card-stats"><span><strong>' + list.length + "</strong><small>subjects</small></span>" +
+        "<span><strong>" + Math.round(units * 100) / 100 + "</strong><small>units</small></span></span>" +
+        '<span class="year-card-sems">' + escapeHtml(semText) + "</span>" +
+        '<span class="year-card-held"><small>Held in</small>' +
+        '<span class="venue-bar">' +
+        order
+          .map(function (c) {
+            return '<span class="venue-seg venue-seg--' + c + '" style="flex:' + venues[c].n + ' 1 0"></span>';
+          })
+          .join("") +
+        "</span>" +
+        '<span class="venue-chips">' +
+        order
+          .map(function (c) {
+            return '<span class="venue-chip venue-chip--' + c + '">' + escapeHtml(venues[c].info.label) + " " + venues[c].n + "</span>";
+          })
+          .join("") +
+        "</span></span></button>";
+    });
+    host.innerHTML = html + "</div>";
+  }
+
+  // Shared "cards per year -> subjects of that year" browser used by Subjects and Curriculum panes.
+  // ctx = { openYear: "", showAll: false }; returns how many subjects are shown.
+  function renderYearBrowser(rows, host, ctx, noBanner) {
+    const filtering = !!currentSemester && !ctx.showAll;
+    const shown = filtering
+      ? rows.filter(function (r) {
+          return r.semester === currentSemester;
+        })
+      : rows;
+    let banner = "";
+    if (currentSemester && !noBanner) {
+      banner =
+        '<p class="year-hint">' +
+        (filtering
+          ? "Showing the current semester only (" + escapeHtml(currentSemester) + "). "
+          : "Showing all semesters. ") +
+        '<button type="button" class="link-btn" data-sem-toggle="1">' +
+        (filtering ? "Show all semesters" : "Show current semester only") +
+        "</button></p>";
+    }
+    const hasYear = shown.some(function (r) {
+      return (r.yearLevel || "Other") === ctx.openYear;
+    });
+    if (ctx.openYear && hasYear) {
+      const list = shown.filter(function (r) {
+        return (r.yearLevel || "Other") === ctx.openYear;
+      });
+      const units = list.reduce(function (sum, r) {
+        return sum + (Number(r.units) || 0);
+      }, 0);
+      host.innerHTML =
+        '<div class="year-open-bar"><button type="button" class="btn btn-secondary" data-year-back="1" style="width:auto">&larr; All years</button>' +
+        '<div><strong class="year-open-title">' + escapeHtml(ctx.openYear) + "</strong>" +
+        '<div class="year-open-sub">' + list.length + " subjects &middot; " + Math.round(units * 100) / 100 + " units</div></div></div>" +
+        '<div class="year-tables"></div>';
+      renderGroupTables(list, host.querySelector(".year-tables"));
+    } else {
+      ctx.openYear = "";
+      renderSubjectYearCards(shown, host);
+    }
+    if (banner) host.insertAdjacentHTML("afterbegin", banner);
+    if (shown.length === 0) {
+      host.insertAdjacentHTML(
+        "beforeend",
+        '<p class="empty-state">No subjects in ' + escapeHtml(currentSemester || "this semester") + " yet.</p>"
+      );
+    }
+    return shown.length;
+  }
+
+  function attachYearBrowser(host, ctx, rerender) {
+    host.addEventListener("click", function (e) {
+      const card = e.target.closest("[data-year]");
+      if (card) {
+        ctx.openYear = card.getAttribute("data-year");
+        rerender();
+        return;
+      }
+      if (e.target.closest("[data-sem-toggle]")) {
+        ctx.showAll = !ctx.showAll;
+        rerender();
+        return;
+      }
+      if (e.target.closest("[data-year-back]")) {
+        ctx.openYear = "";
+        rerender();
+      }
+    });
+  }
+
+  const subjectsView = { openYear: "", showAll: false };
+
   function renderSubjects(rows) {
     subjects = rows;
     countEl.textContent = String(rows.length);
@@ -262,6 +445,19 @@
     }
     emptyEl.hidden = true;
 
+    // Searching shows matching subjects straight away; otherwise one card per year.
+    if (document.getElementById("filter-q").value.trim()) {
+      renderGroupTables(rows, groupsEl);
+      return;
+    }
+    countEl.textContent = String(renderYearBrowser(rows, groupsEl, subjectsView));
+  }
+
+  attachYearBrowser(groupsEl, subjectsView, function () {
+    renderSubjects(subjects);
+  });
+
+  function renderGroupTables(rows, host) {
     const groups = {};
     rows.forEach(function (row) {
       const key = groupKey(row);
@@ -289,7 +485,7 @@
       table.className = "data-table";
       table.innerHTML =
         "<thead><tr>" +
-        "<th>Code</th><th>Title</th><th>Type</th><th>Hours</th><th>Units</th>" +
+        "<th>Code</th><th>Title</th><th>Type</th><th>Hours</th><th>Held in</th><th>Units</th>" +
         "<th>Year</th><th>Owner</th><th>Serves</th><th>Status</th><th>Actions</th>" +
         "</tr></thead>";
       const tbody = document.createElement("tbody");
@@ -312,6 +508,11 @@
           "<td>" +
           escapeHtml(row.sessionSummary || "—") +
           "</td>" +
+          "<td>" +
+          venueChipHtml(venueInfo(row)) +
+          '<div class="venue-detail">' +
+          escapeHtml(venueInfo(row).detail) +
+          "</div></td>" +
           "<td>" +
           escapeHtml(row.units) +
           "</td>" +
@@ -345,7 +546,7 @@
       table.appendChild(tbody);
       wrap.appendChild(table);
       section.appendChild(wrap);
-      groupsEl.appendChild(section);
+      host.appendChild(section);
     });
   }
 
@@ -434,10 +635,7 @@
     typeSelect.value = row && row.subjectType === "MINOR" ? "MINOR" : "MAJOR";
     lectureHoursInput.value = row ? row.lectureHours ?? 0 : 0;
     labHoursInput.value = row ? row.labHours ?? 0 : 0;
-    if (gymOnlyInput) gymOnlyInput.checked = !!(row && row.gymOnly);
-    if (requiresRoomInput) {
-      requiresRoomInput.checked = row ? row.requiresRoom !== false : true;
-    }
+    setVenue(venueFromRow(row));
     if (!isDepartmentScoped) {
       ownerSelect.value = row ? row.departmentId : "";
     }
@@ -453,8 +651,7 @@
     form.reset();
     document.getElementById("subject-uid").value = "";
     typeSelect.value = "MAJOR";
-    if (gymOnlyInput) gymOnlyInput.checked = false;
-    if (requiresRoomInput) requiresRoomInput.checked = true;
+    setVenue("any");
     syncTypeFields();
     syncSessionHint();
   }
@@ -527,9 +724,14 @@
     hideModalError();
     const uid = document.getElementById("subject-uid").value;
     const servingName = (servingNameInput.value || "").trim();
-    // Serves name decides type: filled → Minor, blank → Major.
-    const subjectType = servingName !== "" ? "MINOR" : "MAJOR";
+    // A filled Serves name means Minor; Minor with no Serves name cannot be saved.
+    const subjectType = servingName !== "" ? "MINOR" : typeSelect.value === "MINOR" ? "MINOR" : "MAJOR";
     typeSelect.value = subjectType;
+    if (subjectType === "MINOR" && servingName === "") {
+      showModalError("A Minor subject needs a Serving department. Type the program it serves (for example CICT or BSBA), or switch Type back to Major.");
+      servingNameInput.focus();
+      return;
+    }
 
     const payload = {
       code: document.getElementById("subject-code").value.trim(),
@@ -542,8 +744,9 @@
       subjectType: subjectType,
       lectureHours: Number(lectureHoursInput.value) || 0,
       labHours: Number(labHoursInput.value) || 0,
-      gymOnly: !!(gymOnlyInput && gymOnlyInput.checked),
-      requiresRoom: !requiresRoomInput || requiresRoomInput.checked,
+      gymOnly: getVenue() === "gym",
+      campusOnly: getVenue() === "campus",
+      requiresRoom: getVenue() !== "none",
       servingDepartmentName: servingName,
       servingDepartmentId: "",
     };
@@ -853,101 +1056,75 @@
         : "");
   }
 
-  function renderCurriculumSubjects(rows) {
-    curricSubjects = rows;
-    curricCountEl.textContent = String(rows.length);
+  // One group of year cards per curriculum (major) shown in the current status tab.
+  const curricViews = {};
+  let curricShowAll = false;
+
+  function curricBannerHtml() {
+    if (!currentSemester) return "";
+    return (
+      '<p class="year-hint">' +
+      (curricShowAll
+        ? "Showing all semesters. "
+        : "Showing the current semester only (" + escapeHtml(currentSemester) + "). ") +
+      '<button type="button" class="link-btn" data-sem-toggle="1">' +
+      (curricShowAll ? "Show current semester only" : "Show all semesters") +
+      "</button></p>"
+    );
+  }
+
+  function renderCurriculumGroups(groups) {
+    curricSubjects = [];
+    groups.forEach(function (g) {
+      curricSubjects = curricSubjects.concat(g.subjects);
+    });
     curricGroupsEl.innerHTML = "";
-    if (rows.length === 0) {
+    if (curricSubjects.length === 0) {
+      curricCountEl.textContent = "0";
       curricEmptyEl.hidden = false;
       return;
     }
     curricEmptyEl.hidden = true;
-
-    const groups = {};
-    rows.forEach(function (row) {
-      const key = groupKey(row);
-      if (!groups[key]) groups[key] = [];
-      groups[key].push(row);
+    curricGroupsEl.insertAdjacentHTML("beforeend", curricBannerHtml());
+    let total = 0;
+    groups.forEach(function (g) {
+      const section = document.createElement("section");
+      section.className = "curric-group";
+      section.setAttribute("data-cid", g.id);
+      section.innerHTML =
+        '<h3 class="curric-group-title">' +
+        escapeHtml(g.label) +
+        ' <span class="count-chip" style="display:inline-flex;margin-left:0.5rem">' +
+        g.subjects.length +
+        '</span></h3><div class="curric-group-body"></div>';
+      curricGroupsEl.appendChild(section);
+      if (!curricViews[g.id]) curricViews[g.id] = { openYear: "", showAll: false };
+      curricViews[g.id].showAll = curricShowAll;
+      total += renderYearBrowser(g.subjects, section.querySelector(".curric-group-body"), curricViews[g.id], true);
     });
-
-    Object.keys(groups)
-      .sort(function (a, b) {
-        return groupSortKey(a) - groupSortKey(b);
-      })
-      .forEach(function (key) {
-        const section = document.createElement("div");
-        section.className = "curriculum-group";
-        section.innerHTML =
-          "<h3 class=\"form-title\" style=\"margin-top:1.25rem\">" +
-          escapeHtml(key) +
-          ' <span class="count-chip" style="display:inline-flex;margin-left:0.5rem">' +
-          groups[key].length +
-          "</span></h3>";
-
-        const wrap = document.createElement("div");
-        wrap.className = "table-wrap";
-        const table = document.createElement("table");
-        table.className = "data-table";
-        table.innerHTML =
-          "<thead><tr>" +
-          "<th>Code</th><th>Title</th><th>Type</th><th>Hours</th><th>Units</th>" +
-          "<th>Year</th><th>Owner</th><th>Serves</th><th>Status</th><th>Actions</th>" +
-          "</tr></thead>";
-        const tbody = document.createElement("tbody");
-
-        groups[key].forEach(function (row) {
-          const tr = document.createElement("tr");
-          const archived = String(row.status).toLowerCase() === "archived";
-          const typeLabel = row.subjectType === "MINOR" ? "Minor" : "Major";
-          tr.innerHTML =
-            "<td><strong>" +
-            escapeHtml(row.code) +
-            "</strong></td>" +
-            "<td>" +
-            escapeHtml(row.title || "—") +
-            "</td>" +
-            "<td>" +
-            escapeHtml(typeLabel) +
-            "</td>" +
-            "<td>" +
-            escapeHtml(row.sessionSummary || "—") +
-            "</td>" +
-            "<td>" +
-            escapeHtml(row.units) +
-            "</td>" +
-            "<td>" +
-            escapeHtml(row.curriculumYear) +
-            "</td>" +
-            "<td>" +
-            escapeHtml(row.departmentName) +
-            "</td>" +
-            "<td>" +
-            escapeHtml(row.servingDepartmentName || "—") +
-            "</td>" +
-            "<td><span class=\"status-badge " +
-            (archived ? "status-wrong" : "status-present") +
-            '">' +
-            escapeHtml(row.status) +
-            "</span></td>" +
-            "<td class=\"row-actions\">" +
-            '<button type="button" class="btn btn-secondary btn-edit" data-uid="' +
-            escapeHtml(row.uid) +
-            '" style="width:auto;min-width:70px">Edit</button> ' +
-            (archived
-              ? ""
-              : '<button type="button" class="btn btn-secondary btn-archive" data-uid="' +
-                escapeHtml(row.uid) +
-                '" style="width:auto;min-width:80px">Archive</button>') +
-            "</td>";
-          tbody.appendChild(tr);
-        });
-
-        table.appendChild(tbody);
-        wrap.appendChild(table);
-        section.appendChild(wrap);
-        curricGroupsEl.appendChild(section);
-      });
+    curricCountEl.textContent = String(total);
   }
+
+  curricGroupsEl.addEventListener("click", function (e) {
+    if (e.target.closest("[data-sem-toggle]")) {
+      curricShowAll = !curricShowAll;
+      renderCurriculumGroups(curricGroupsData);
+      return;
+    }
+    const section = e.target.closest(".curric-group");
+    if (!section) return;
+    const ctx = curricViews[section.getAttribute("data-cid")];
+    const card = e.target.closest("[data-year]");
+    if (card && ctx) {
+      ctx.openYear = card.getAttribute("data-year");
+      renderCurriculumGroups(curricGroupsData);
+    } else if (e.target.closest("[data-year-back]") && ctx) {
+      ctx.openYear = "";
+      renderCurriculumGroups(curricGroupsData);
+    }
+  });
+
+  let curricGroupsData = [];
 
   async function loadCurricula(curriculumIdOrYear) {
     hideCurricMessages();
@@ -974,7 +1151,28 @@
     defaultAddYear = selectedCurriculumYear || 0;
     renderCurriculumCards(list, selectedCurriculumId);
     renderCompare(data.compare || null);
-    renderCurriculumSubjects(data.subjects || []);
+    // Show every curriculum in the current tab (e.g. BSIT and BSIT-BA), not just the selected one.
+    const tabRows = list.filter(function (row) {
+      return row.uid && (curricStatusTab === "inactive" ? !row.isActive : !!row.isActive);
+    });
+    const wanted = tabRows.length ? tabRows : list.filter(function (row) {
+      return row.uid && String(row.uid) === selectedCurriculumId;
+    });
+    const deptParam = dept && (!isDepartmentScoped || isProgramHead) ? "&departmentId=" + encodeURIComponent(dept) : "";
+    curricGroupsData = await Promise.all(
+      wanted.map(async function (row) {
+        const id = String(row.uid);
+        let subs = [];
+        if (id === selectedCurriculumId) {
+          subs = data.subjects || [];
+        } else {
+          const r = await Api.api("/subjects/curricula.php?curriculumId=" + encodeURIComponent(id) + deptParam);
+          subs = (r && r.data && r.data.subjects) || [];
+        }
+        return { id: id, label: curriculumCardLabel(row), subjects: subs };
+      })
+    );
+    renderCurriculumGroups(curricGroupsData);
     if (selectedCurriculum) {
       document.getElementById("curric-import-year").placeholder =
         "Default " + selectedCurriculumYear + " from CSV";
@@ -1014,6 +1212,9 @@
       if (curricStatusTab === next) return;
       curricStatusTab = next;
       renderCurriculumCards(lastCurriculumList, selectedCurriculumId);
+      loadCurricula(selectedCurriculumId || undefined).catch(function (err) {
+        showCurricError(err.message || "Failed to load curricula.");
+      });
     });
   });
 
@@ -1285,6 +1486,7 @@
     await loadDepartments();
     syncTypeFields();
     syncSessionHint();
+    await loadCurrentSemester();
     await loadSubjects();
   } catch (err) {
     showError(err.message || "Failed to load subjects.");
