@@ -3,34 +3,52 @@
 
   const Att = window.ScheduleGuardAttendance;
   const Api = window.ScheduleGuardApi;
+  // Embedded as a section of Class blocks > By subject, or standalone on subjects.html.
+  const embedded = !!document.getElementById("blocksub-panel");
   const user = await Att.requireRole(["Dean", "ProgramHead"]);
   if (!user) return;
+  if (!embedded && user.role === "Dean") {
+    window.location.replace("student-schedule-dean.html#subject");
+    return;
+  }
+
+  // The host page already uses some of these ids, so the embedded copy is prefixed.
+  function byId(id) {
+    if (embedded) {
+      if (id === "filter-yearLevel") id = "blocksub-yearLevel";
+      else if (id === "term-label") id = "blocksub-term";
+      else if (id.indexOf("subject-detail-") === 0) id = "blocksub-" + id.slice("subject-".length);
+    }
+    return document.getElementById(id);
+  }
 
   const isDepartmentScoped = user.role === "ProgramHead";
   let blocksCache = [];
   let termLabel = "Current term";
 
-  document.getElementById("user-label").textContent =
-    user.firstName + " " + user.lastName + " (" + user.role + ")";
-  Att.bindLogout(document.getElementById("logout-btn"));
-
-  if (isDepartmentScoped) {
-    document.getElementById("department-filter-wrap").hidden = true;
+  if (!embedded) {
+    byId("user-label").textContent =
+      user.firstName + " " + user.lastName + " (" + user.role + ")";
+    Att.bindLogout(byId("logout-btn"));
   }
 
-  const alertEl = document.getElementById("subjects-alert");
-  const groupsEl = document.getElementById("block-groups");
-  const emptyEl = document.getElementById("subjects-empty");
-  const offeringCountEl = document.getElementById("offering-count");
-  const termLabelEl = document.getElementById("term-label");
-  const modal = document.getElementById("subject-detail-modal");
-  const detailTitle = document.getElementById("subject-detail-title");
-  const detailSub = document.getElementById("subject-detail-sub");
-  const detailDl = document.getElementById("subject-detail-dl");
-  const detailMeetingsWrap = document.getElementById("subject-detail-meetings-wrap");
-  const detailMeetingsBody = document.getElementById("subject-detail-meetings");
-  const detailStudentsEl = document.getElementById("subject-detail-students");
-  const detailStudentsEmpty = document.getElementById("subject-detail-students-empty");
+  if (isDepartmentScoped) {
+    byId("department-filter-wrap").hidden = true;
+  }
+
+  const alertEl = byId("subjects-alert");
+  const groupsEl = byId("block-groups");
+  const emptyEl = byId("subjects-empty");
+  const offeringCountEl = byId("offering-count");
+  const termLabelEl = byId("term-label");
+  const modal = byId("subject-detail-modal");
+  const detailTitle = byId("subject-detail-title");
+  const detailSub = byId("subject-detail-sub");
+  const detailDl = byId("subject-detail-dl");
+  const detailMeetingsWrap = byId("subject-detail-meetings-wrap");
+  const detailMeetingsBody = byId("subject-detail-meetings");
+  const detailStudentsEl = byId("subject-detail-students");
+  const detailStudentsEmpty = byId("subject-detail-students-empty");
 
   let rosterRows = [];
   let rosterBlockName = "";
@@ -187,10 +205,10 @@
     });
   }
 
-  const removeStudentModal = document.getElementById("remove-student-modal");
-  const removeStudentSummary = document.getElementById("remove-student-summary");
-  const removeStudentCancel = document.getElementById("remove-student-cancel");
-  const removeStudentConfirm = document.getElementById("remove-student-confirm");
+  const removeStudentModal = byId("remove-student-modal");
+  const removeStudentSummary = byId("remove-student-summary");
+  const removeStudentCancel = byId("remove-student-cancel");
+  const removeStudentConfirm = byId("remove-student-confirm");
   let pendingRemoveStudent = null;
 
   function closeRemoveStudentModal() {
@@ -317,47 +335,6 @@
     return population + "/" + cap;
   }
 
-  function subjectCardHtml(subject, block) {
-    const population = blockPopulation(block);
-    const capClass = window.ScheduleGrid.blockCapacityCardClass(
-      population,
-      block.capacityStatus
-    );
-    const title = (subject.subjectTitle || "").trim() || "No title";
-    const type = subject.subjectType === "MINOR" ? "Minor" : "Major";
-
-    return (
-      '<button type="button" class="schedule-pick-card' +
-      (capClass ? " " + capClass : "") +
-      '" data-block-id="' +
-      escapeHtml(block.uid) +
-      '" data-subject-id="' +
-      escapeHtml(subject.subjectId) +
-      '">' +
-      '<span class="schedule-pick-card__eyebrow">' +
-      escapeHtml(block.name) +
-      "</span>" +
-      '<span class="schedule-pick-card__title">' +
-      escapeHtml(subject.subjectCode) +
-      "</span>" +
-      '<span class="schedule-pick-card__stat">' +
-      escapeHtml(title) +
-      "<br>Type: " +
-      escapeHtml(type) +
-      "<br>Instructor: " +
-      escapeHtml(subject.instructor || "TBF") +
-      "<br>Hours: " +
-      escapeHtml(subject.sessionSummary || "—") +
-      " · Units: " +
-      escapeHtml(String(subject.units)) +
-      "<br>Population: " +
-      escapeHtml(populationRatio(block)) +
-      "</span>" +
-      '<span class="schedule-pick-card__cta">View details →</span>' +
-      "</button>"
-    );
-  }
-
   function openDetail(blockId, subjectId) {
     const block = blocksCache.find(function (b) {
       return String(b.uid) === String(blockId);
@@ -472,12 +449,191 @@
     modal.hidden = true;
   }
 
+  // Year shown in the tabs; "" picks the first year that has blocks.
+  let openYear = "";
+  // Block whose subject table is showing; "" = all blocks shown as cards.
+  let openBlockId = "";
+
+  function isTbfSubject(subject) {
+    const name = String(subject.instructor || "").trim();
+    return !name || /^tbf$/i.test(name);
+  }
+
+  function capacityLevel(block) {
+    const status = String(block.capacityStatus || "").toLowerCase();
+    const population = blockPopulation(block);
+    const cap = Number(block.capacitySoft) || 40;
+    if (status === "max" || status === "over" || population > cap) return "over";
+    if (population / cap >= 0.9) return "near";
+    return "ok";
+  }
+
+  function subjectRowHtml(subject, block) {
+    const title = (subject.subjectTitle || "").trim() || "No title";
+    const minor = subject.subjectType === "MINOR";
+    const tbf = isTbfSubject(subject);
+    return (
+      '<tr class="bs-row" data-block-id="' + escapeHtml(block.uid) +
+      '" data-subject-id="' + escapeHtml(subject.subjectId) + '">' +
+      '<td class="bs-code">' + escapeHtml(subject.subjectCode) + "</td>" +
+      "<td>" + escapeHtml(title) + "</td>" +
+      '<td><span class="bs-pill' + (minor ? "" : " bs-pill--major") + '">' + (minor ? "Minor" : "Major") + "</span></td>" +
+      "<td>" + (tbf ? '<span class="bs-pill bs-pill--tbf">TBF</span>' : escapeHtml(subject.instructor)) + "</td>" +
+      '<td class="bs-muted">' + escapeHtml(subject.sessionSummary || "—") + "</td>" +
+      '<td class="bs-num">' + escapeHtml(String(subject.units ?? "—")) + "</td>" +
+      '<td class="bs-action"><button type="button" class="bs-link bs-detail-btn">Details &rarr;</button></td>' +
+      "</tr>"
+    );
+  }
+
+  function blockMeterHtml(block) {
+    const population = blockPopulation(block);
+    const cap = Number(block.capacitySoft) || 40;
+    const pct = Math.min(100, Math.round((population / cap) * 100));
+    return (
+      '<div class="bs-meter bs-meter--' + capacityLevel(block) + '">' +
+      '<div class="bs-meter-top"><span>Population</span><strong>' + population + "/" + cap + "</strong></div>" +
+      '<div class="bs-meter-track"><div class="bs-meter-fill" style="width:' + pct + '%"></div></div></div>'
+    );
+  }
+
+  function blockSummary(block) {
+    const subjects = block.subjects || [];
+    const units = subjects.reduce(function (sum, s) {
+      return sum + (Number(s.units) || 0);
+    }, 0);
+    return (
+      subjects.length + " subject" + (subjects.length === 1 ? "" : "s") +
+      " · " + units + " unit" + (units === 1 ? "" : "s")
+    );
+  }
+
+  function blockCardHtml(block) {
+    const tbf = (block.subjects || []).filter(isTbfSubject).length;
+    const open = block.uid === openBlockId;
+    return (
+      '<button type="button" class="bs-card' + (open ? " is-active" : "") + '" data-open-block="' +
+      escapeHtml(block.uid) + '" aria-expanded="' + open + '">' +
+      '<span class="bs-card-top"><span class="bs-card-name">' + escapeHtml(block.name) + "</span>" +
+      '<span class="bs-card-go" aria-hidden="true">&rarr;</span></span>' +
+      '<span class="bs-muted">' + blockSummary(block) + "</span>" +
+      blockMeterHtml(block) +
+      (tbf
+        ? '<span class="bs-pill bs-pill--tbf">' + tbf + " instructor" + (tbf === 1 ? "" : "s") + " TBF</span>"
+        : '<span class="bs-pill bs-pill--major">All instructors assigned</span>') +
+      "</button>"
+    );
+  }
+
+  function blockSectionHtml(block, closable) {
+    const subjects = (block.subjects || []).slice().sort(function (a, b) {
+      return compareCardLabels(a.subjectCode, b.subjectCode);
+    });
+    return (
+      '<section class="bs-block">' +
+      '<div class="bs-block-head">' +
+      "<div><h3>" + escapeHtml(block.name) + "</h3>" +
+      '<div class="bs-muted">' + blockSummary(block) + "</div></div>" +
+      '<div class="bs-block-side">' +
+      blockMeterHtml(block) +
+      '<button type="button" class="btn btn-secondary view-block-students" data-block-id="' +
+      escapeHtml(block.uid) + '" style="width:auto;min-width:0">Students</button>' +
+      (closable
+        ? '<button type="button" class="bs-close" data-close-block="1" aria-label="Close ' +
+          escapeHtml(block.name) + '">&times;</button>'
+        : "") +
+      "</div></div>" +
+      '<div class="table-wrap bs-table-wrap"><table class="bs-table"><thead><tr>' +
+      "<th>Code</th><th>Title</th><th>Type</th><th>Instructor</th><th>Hours</th>" +
+      '<th class="bs-num">Units</th><th><span class="sr-only">Actions</span></th>' +
+      "</tr></thead><tbody>" +
+      subjects.map(function (s) {
+        return subjectRowHtml(s, block);
+      }).join("") +
+      "</tbody></table></div></section>"
+    );
+  }
+
+  function yearSectionHtml(yearKey, blocksInYear, searching) {
+    let body;
+    if (searching) {
+      body = blocksInYear.map(function (block) {
+        return blockSectionHtml(block, false);
+      }).join("");
+    } else {
+      body =
+        '<div class="bs-card-grid">' +
+        blocksInYear.map(function (block) {
+          return (
+            blockCardHtml(block) +
+            (block.uid === openBlockId
+              ? '<div class="bs-card-open">' + blockSectionHtml(block, true) + "</div>"
+              : "")
+          );
+        }).join("") +
+        "</div>";
+    }
+    return (
+      '<div class="bs-year">' +
+      (searching ? '<h3 class="bs-year-label">' + escapeHtml(yearKey) + "</h3>" : "") +
+      body +
+      "</div>"
+    );
+  }
+
+  // The open table spans the full width: move it below the last card of its card's row.
+  function placeOpenBlock() {
+    const panel = groupsEl.querySelector(".bs-card-open");
+    const card = groupsEl.querySelector(".bs-card.is-active");
+    if (!panel || !card) return;
+    let last = card;
+    let next = card.nextElementSibling;
+    while (next) {
+      if (next === panel) {
+        next = next.nextElementSibling;
+        continue;
+      }
+      if (next.offsetTop !== card.offsetTop) break;
+      last = next;
+      next = next.nextElementSibling;
+    }
+    last.after(panel);
+  }
+
+  let placeTimer = 0;
+  window.addEventListener("resize", function () {
+    clearTimeout(placeTimer);
+    placeTimer = setTimeout(function () {
+      const panel = groupsEl.querySelector(".bs-card-open");
+      const card = groupsEl.querySelector(".bs-card.is-active");
+      if (panel && card) {
+        card.after(panel);
+        placeOpenBlock();
+      }
+    }, 120);
+  });
+
+  function setCount(id, value) {
+    const el = byId(id);
+    if (el) el.textContent = String(value);
+  }
+
   function renderBlocks(blocks) {
     blocksCache = blocks || [];
-    const offeringTotal = blocksCache.reduce(function (sum, block) {
-      return sum + (block.subjects || []).length;
-    }, 0);
+    let offeringTotal = 0;
+    let tbfTotal = 0;
+    let blockTotal = 0;
+    blocksCache.forEach(function (block) {
+      const subjects = block.subjects || [];
+      if (subjects.length) blockTotal += 1;
+      offeringTotal += subjects.length;
+      subjects.forEach(function (s) {
+        if (isTbfSubject(s)) tbfTotal += 1;
+      });
+    });
     offeringCountEl.textContent = String(offeringTotal);
+    setCount("block-count", blockTotal);
+    setCount("tbf-count", tbfTotal);
     groupsEl.innerHTML = "";
 
     if (!blocksCache.length || offeringTotal === 0) {
@@ -488,69 +644,78 @@
 
     const groups = {};
     blocksCache.forEach(function (block) {
-      if (!(block.subjects || []).length) {
-        return;
-      }
+      if (!(block.subjects || []).length) return;
       const key = block.yearLevel || "Other";
       if (!groups[key]) groups[key] = [];
       groups[key].push(block);
     });
 
-    groupsEl.innerHTML = Object.keys(groups)
-      .sort(compareYearLevels)
-      .map(function (yearKey) {
-        const blocksInYear = groups[yearKey].slice().sort(compareBlockCards);
-        const blockSections = blocksInYear
-          .map(function (block) {
-            const cards = (block.subjects || [])
-              .slice()
-              .sort(function (a, b) {
-                return compareCardLabels(a.subjectCode, b.subjectCode);
-              })
-              .map(function (subject) {
-                return subjectCardHtml(subject, block);
-              })
-              .join("");
-            return (
-              '<div class="panel-head" style="margin:0.65rem 0 0.35rem;padding:0;align-items:center">' +
-              '<h4 class="room-grid-section__label" style="margin:0">' +
-              escapeHtml(block.name) +
-              " · " +
-              escapeHtml(populationRatio(block)) +
-              " · " +
-              (block.subjects || []).length +
-              " subject" +
-              ((block.subjects || []).length === 1 ? "" : "s") +
-              "</h4>" +
-              '<button type="button" class="btn btn-secondary view-block-students" data-block-id="' +
-              escapeHtml(block.uid) +
-              '" style="width:auto;min-width:0">Students</button>' +
-              "</div>" +
-              '<div class="schedule-card-grid">' +
-              cards +
-              "</div>"
-            );
-          })
-          .join("");
+    const yearKeys = Object.keys(groups).sort(compareYearLevels);
+    yearKeys.forEach(function (key) {
+      groups[key] = groups[key].slice().sort(compareBlockCards);
+    });
 
+    // A search shows every matching year at once; otherwise one year at a time.
+    const searching = !!byId("filter-q").value.trim();
+    if (!openYear || !groups[openYear]) openYear = yearKeys[0];
+
+    const tabs =
+      '<div class="bs-year-tabs" role="group" aria-label="Year level">' +
+      yearKeys.map(function (key) {
+        const on = !searching && key === openYear;
         return (
-          '<section class="room-grid-section">' +
-          '<h3 class="room-grid-section__label">' +
-          escapeHtml(yearKey) +
-          " · " +
-          blocksInYear.length +
-          " block" +
-          (blocksInYear.length === 1 ? "" : "s") +
-          "</h3>" +
-          blockSections +
-          "</section>"
+          '<button type="button" class="bs-year-tab' + (on ? " is-active" : "") +
+          '" data-block-year="' + escapeHtml(key) + '" aria-pressed="' + on + '">' +
+          escapeHtml(key) + " <span>· " + groups[key].length + " block" +
+          (groups[key].length === 1 ? "" : "s") + "</span></button>"
         );
-      })
-      .join("");
+      }).join("") +
+      "</div>";
 
-    groupsEl.querySelectorAll(".schedule-pick-card").forEach(function (btn) {
+    groupsEl.innerHTML =
+      tabs +
+      (searching
+        ? yearKeys.map(function (key) {
+            return yearSectionHtml(key, groups[key], true);
+          }).join("")
+        : yearSectionHtml(openYear, groups[openYear], false));
+
+    placeOpenBlock();
+
+    groupsEl.querySelectorAll("[data-open-block]").forEach(function (card) {
+      card.addEventListener("click", function () {
+        const id = card.getAttribute("data-open-block");
+        openBlockId = openBlockId === id ? "" : id;
+        renderBlocks(blocksCache);
+        const open = groupsEl.querySelector(".bs-card-open");
+        if (open) open.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      });
+    });
+    const closeBtn = groupsEl.querySelector("[data-close-block]");
+    if (closeBtn) {
+      closeBtn.addEventListener("click", function () {
+        openBlockId = "";
+        renderBlocks(blocksCache);
+      });
+    }
+
+    groupsEl.querySelectorAll("[data-block-year]").forEach(function (btn) {
       btn.addEventListener("click", function () {
-        openDetail(btn.getAttribute("data-block-id"), btn.getAttribute("data-subject-id"));
+        openYear = btn.getAttribute("data-block-year");
+        openBlockId = "";
+        const q = byId("filter-q");
+        if (q.value.trim()) {
+          q.value = "";
+          loadBlockSubjects();
+        } else {
+          renderBlocks(blocksCache);
+        }
+      });
+    });
+
+    groupsEl.querySelectorAll(".bs-row").forEach(function (row) {
+      row.addEventListener("click", function () {
+        openDetail(row.getAttribute("data-block-id"), row.getAttribute("data-subject-id"));
       });
     });
     groupsEl.querySelectorAll(".view-block-students").forEach(function (btn) {
@@ -562,9 +727,10 @@
 
   function queryString() {
     const params = new URLSearchParams();
-    const dept = document.getElementById("filter-departmentId").value;
-    const year = document.getElementById("filter-yearLevel").value;
-    const q = document.getElementById("filter-q").value.trim();
+    const dept = byId("filter-departmentId").value;
+    const yearEl = byId("filter-yearLevel");
+    const year = yearEl ? yearEl.value : "";
+    const q = byId("filter-q").value.trim();
     if (!isDepartmentScoped && dept) params.set("departmentId", dept);
     if (year) params.set("yearLevel", year);
     if (q) params.set("q", q);
@@ -576,7 +742,7 @@
     if (isDepartmentScoped) return;
     try {
       const res = await Api.api("/departments/index.php");
-      const select = document.getElementById("filter-departmentId");
+      const select = byId("filter-departmentId");
       (res.data.departments || []).forEach(function (d) {
         const opt = document.createElement("option");
         opt.value = d.uid;
@@ -602,16 +768,22 @@
     }
   }
 
-  document.getElementById("filter-form").addEventListener("submit", function (e) {
+  byId("filter-form").addEventListener("submit", function (e) {
     e.preventDefault();
     loadBlockSubjects();
   });
 
-  document.getElementById("subject-detail-download").addEventListener("click", downloadRosterCsv);
-  document.getElementById("subject-detail-close").addEventListener("click", closeDetail);
+  byId("subject-detail-download").addEventListener("click", downloadRosterCsv);
+  byId("subject-detail-close").addEventListener("click", closeDetail);
   modal.addEventListener("click", function (e) {
     if (e.target === modal) closeDetail();
   });
+
+  if (embedded) {
+    // Blocks may have been created or removed on the other tabs since the last load.
+    const tab = document.querySelector('.module-tab[data-pane="subject"]');
+    if (tab) tab.addEventListener("click", loadBlockSubjects);
+  }
 
   await loadDepartments();
   await loadBlockSubjects();

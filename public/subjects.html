@@ -11,7 +11,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=redesign-1" />
+    <link rel="stylesheet" href="css/app.css?v=bs-3" />
     <script src="js/theme-boot.js"></script>
     <link rel="stylesheet" href="css/schedule-grid.css?v=tt-8" />
   </head>
@@ -35,12 +35,15 @@
           <div>
             <h2>Subjects by class block</h2>
             <p class="panel-sub">
-              Subjects grouped by class block for the current term. Population counts both
-              assigned block members and irregular students enrolled in that block’s meetings
-              (shown as <strong>2/40</strong> when two students use Block 1).
+              Population counts assigned block members plus irregular students enrolled in that
+              block’s meetings.
             </p>
           </div>
-          <div class="count-chip"><span id="offering-count">0</span> subject offerings</div>
+          <div class="bs-stats">
+            <div class="bs-stat"><strong id="offering-count">0</strong><span>Subject offerings</span></div>
+            <div class="bs-stat"><strong id="block-count">0</strong><span>Class blocks</span></div>
+            <div class="bs-stat bs-stat--warn"><strong id="tbf-count">0</strong><span>Instructor TBF</span></div>
+          </div>
         </div>
 
         <form id="filter-form" class="filter-bar">
@@ -48,16 +51,6 @@
             Department
             <select id="filter-departmentId" name="departmentId">
               <option value="">All departments</option>
-            </select>
-          </label>
-          <label>
-            Year level
-            <select id="filter-yearLevel" name="yearLevel">
-              <option value="">All years</option>
-              <option value="1st Year">1st Year</option>
-              <option value="2nd Year">2nd Year</option>
-              <option value="3rd Year">3rd Year</option>
-              <option value="4th Year">4th Year</option>
             </select>
           </label>
           <label class="grow">
@@ -141,9 +134,9 @@
     </div>
 
     <script src="js/api.js"></script>
-    <script src="js/shell.js?v=redesign-1"></script>
+    <script src="js/shell.js?v=nav-3"></script>
     <script src="js/attendance-common.js"></script>
     <script src="js/schedule-grid.js?v=block-cap-1"></script>
-    <script src="js/subjects-catalog.js?v=confirm-panel-1"></script>
+    <script src="js/subjects-catalog.js?v=bs-3"></script>
   </body>
 </html>
