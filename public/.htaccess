@@ -3,3 +3,10 @@ Options -Indexes
 <IfModule mod_rewrite.c>
   RewriteEngine On
 </IfModule>
+
+# Pages always check for a newer copy, so ?v= bumps on CSS/JS reach the browser.
+<IfModule mod_headers.c>
+  <FilesMatch "\.html$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>

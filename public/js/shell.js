@@ -194,8 +194,27 @@
   function headerEyebrow(user) {
     const parts = [];
     if (user && user.departmentName) parts.push(user.departmentName);
-    if (user && user.termLabel) parts.push(user.termLabel);
+    // Same form as the dashboard: "AY2025-2026 · Sem 2".
+    if (user && user.termLabel) parts.push(String(user.termLabel).replace(/\s+Sem\s+/, " · Sem "));
     return parts.length ? parts.join(" · ") : "ScheduleGuard";
+  }
+
+  // Page title follows the sidebar label for this page, so both always read the same.
+  function setHeaderTitleFromNav(role) {
+    const page = currentPage();
+    let label = "";
+    Object.keys(MODULES).forEach(function (key) {
+      if (role && key !== role) return;
+      (MODULES[key] || []).forEach(function (link) {
+        (link.children || [link]).forEach(function (item) {
+          if (!label && item.href === page) label = item.label;
+        });
+      });
+    });
+    if (!label || page === "app.html") return;
+    document.querySelectorAll(".topbar.db-header [data-shell-title]").forEach(function (h1) {
+      h1.textContent = label;
+    });
   }
 
   function setHeaderEyebrows(user) {
@@ -235,6 +254,7 @@
     eyebrow.textContent = headerEyebrow(window.ScheduleGuardApi && window.ScheduleGuardApi.getStoredUser());
     text.insertBefore(eyebrow, h1);
     h1.textContent = title;
+    h1.setAttribute("data-shell-title", "");
 
     if (info && info[1]) {
       const blurb = document.createElement("p");
@@ -498,6 +518,7 @@
 
       renderUserCard(user);
       setHeaderEyebrows(user);
+      setHeaderTitleFromNav(user.role);
       renderNav(user.role, user);
       await decorateScheduleNavSummaries(user.role);
       bindLogout(document.getElementById("drawer-logout-btn"));
