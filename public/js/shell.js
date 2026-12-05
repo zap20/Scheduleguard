@@ -14,7 +14,6 @@
     ],
     Dean: [
       { href: "app.html", label: "Dashboard" },
-      { href: "subjects.html", label: "Block subjects" },
       { href: "curriculum.html", label: "Manage subjects" },
       { href: "rooms.html", label: "Rooms" },
       {
@@ -43,7 +42,7 @@
       { href: "evaluation.html", label: "Evaluation" },
       { href: "enrollment.html", label: "Class blocks / Enrollment" },
       { href: "irregular-schedule.html", label: "Irregular schedule" },
-      { href: "blocking.html", label: "Blocking" },
+      { href: "blocking.html", label: "Blocking", icon: "scheduleBlocks" },
     ],
     Checker: [{ href: "app.html", label: "Dashboard" }],
   };
@@ -64,6 +63,8 @@
     check: '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2h9"/>',
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7M18 14.8c1.8.7 3 2.4 3.5 5.2"/>',
     block: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
+    // Blocking of schedules: time blocks laid out on a calendar.
+    scheduleBlocks: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/><rect x="7" y="12" width="4" height="6" rx="1"/><rect x="13" y="12" width="4" height="3.5" rx="1"/>',
     "subjects.html": '<path d="M4 19.5V5a2 2 0 012-2h13v16H6a2 2 0 00-2 2z"/><path d="M8 7h7"/>',
     "curriculum.html": '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
     "rooms.html": '<path d="M3 21h18"/><path d="M5 21V5a2 2 0 012-2h10a2 2 0 012 2v16"/><path d="M14 12h.01"/>',
@@ -166,8 +167,87 @@
     });
   }
 
+  // Page headers match the dashboard: eyebrow (department · term), title, one-line blurb.
+  const PAGE_HEADERS = {
+    "attendance-faculty.html": ["My attendance", "Your time-in records and any late or absent hours."],
+    "attendance-hr.html": ["Attendance review", "Faculty attendance and performance records to review."],
+    "audit.html": ["Audit trail", "Every change made in ScheduleGuard, newest first."],
+    "blocking.html": ["Blocking list", "Students with holds and what they still need to clear."],
+    "curriculum.html": ["Manage subjects", "Curriculum subjects by program and year level."],
+    "enrollment.html": ["Class blocks / Enrollment", "Build class blocks and enroll students into them."],
+    "evaluation.html": ["Evaluation", "Evaluate students before they enroll for the term."],
+    "faculty-schedule-dean.html": ["Faculty schedule", "Each faculty member's weekly classes and teaching load."],
+    "faculty-schedule.html": ["Faculty schedule", "Your weekly teaching schedule."],
+    "irregular-schedule.html": ["Irregular schedule", "Custom schedules for irregular students."],
+    "programhead-users.html": ["Students & faculty", "Students and faculty in your department."],
+    "rooms.html": ["Rooms", "Rooms, their capacity and any restrictions."],
+    "schedules.html": ["Timetable builder", "Build and adjust class meetings on the weekly grid."],
+    "settings.html": ["System settings", "The active term and other system-wide options."],
+    "student-blocks.html": ["Blocking status", "Whether anything is holding your enrollment."],
+    "student-schedule-dean.html": ["Class blocks", "Class block schedules for the current term."],
+    "student-schedule.html": ["Student schedule", "Your class schedule for the term."],
+    "subjects.html": ["Block subjects", "Subjects for each class block, with population and instructors."],
+    "tbf-schedule-dean.html": ["TBF (unassigned)", "Class meetings that still have no instructor."],
+    "users.html": ["Users", "Accounts and roles across ScheduleGuard."],
+  };
+
+  function headerEyebrow(user) {
+    const parts = [];
+    if (user && user.departmentName) parts.push(user.departmentName);
+    if (user && user.termLabel) parts.push(user.termLabel);
+    return parts.length ? parts.join(" · ") : "ScheduleGuard";
+  }
+
+  function setHeaderEyebrows(user) {
+    document.querySelectorAll("[data-shell-eyebrow]").forEach(function (el) {
+      el.textContent = headerEyebrow(user);
+    });
+  }
+
+  // Turn an old "ScheduleGuard + meta line" topbar into the dashboard header layout.
+  // The old meta line stays in the DOM (hidden) because page scripts write into its spans.
+  function upgradeTopbar(topbar) {
+    if (topbar.classList.contains("db-header")) return;
+    const text = topbar.querySelector(":scope > div:not(.topbar-actions)");
+    const h1 = text && text.querySelector("h1");
+    if (!h1) return;
+    const meta = text.querySelector(".meta");
+    const info = PAGE_HEADERS[currentPage()];
+    let title = info ? info[0] : "";
+    if (!title && meta) {
+      const clone = meta.cloneNode(true);
+      clone.querySelectorAll("#user-label, #term-label").forEach(function (el) {
+        el.remove();
+      });
+      const parts = clone.textContent.split("·").map(function (p) {
+        return p.trim();
+      }).filter(Boolean);
+      title = parts[parts.length - 1] || "";
+    }
+    if (!title) return;
+
+    topbar.classList.add("db-header");
+    text.classList.add("db-header__text");
+
+    const eyebrow = document.createElement("p");
+    eyebrow.className = "db-eyebrow";
+    eyebrow.setAttribute("data-shell-eyebrow", "");
+    eyebrow.textContent = headerEyebrow(window.ScheduleGuardApi && window.ScheduleGuardApi.getStoredUser());
+    text.insertBefore(eyebrow, h1);
+    h1.textContent = title;
+
+    if (info && info[1]) {
+      const blurb = document.createElement("p");
+      blurb.className = "db-header__blurb";
+      blurb.textContent = info[1];
+      h1.after(blurb);
+    }
+    if (meta) meta.hidden = true;
+  }
+
   function decorateTopbars() {
     document.querySelectorAll(".topbar").forEach(function (topbar) {
+      upgradeTopbar(topbar);
       topbar.classList.add("app-bar");
       let actions = topbar.querySelector(".topbar-actions");
       if (!actions) {
@@ -378,7 +458,7 @@
           '"' +
           (active ? ' aria-current="page"' : "") +
           ">" +
-          icon(link.href) +
+          icon(link.icon || link.href) +
           link.label +
           "</a>"
         );
@@ -417,6 +497,7 @@
       window.ScheduleGuardApi.setSession(user, window.ScheduleGuardApi.getToken());
 
       renderUserCard(user);
+      setHeaderEyebrows(user);
       renderNav(user.role, user);
       await decorateScheduleNavSummaries(user.role);
       bindLogout(document.getElementById("drawer-logout-btn"));
