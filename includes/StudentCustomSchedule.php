@@ -82,7 +82,7 @@ function fetchApprovedIrregularStudents(string $departmentId): array
     $term = currentTermWindow();
     $stmt = db()->prepare(
         'SELECT u.uid, u.firstName, u.lastName, u.email, u.schoolId, u.yearLevel, u.studentType,
-                u.enrollmentEvalStatus,
+                ' . enrollmentEvalStatusSql('u') . ' AS enrollmentEvalStatus,
                 (
                     SELECT COUNT(*) FROM enrollment e
                     INNER JOIN schedule s ON s.uid = e.scheduleId
@@ -96,7 +96,7 @@ function fetchApprovedIrregularStudents(string $departmentId): array
            AND u.status = \'Active\'
            AND u.departmentId = :departmentId
            AND u.studentType = \'Irregular\'
-           AND COALESCE(NULLIF(u.enrollmentEvalStatus, \'\'), \'Pending\') = \'Approved\'
+           AND ' . enrollmentEvalStatusSql('u') . ' = \'Approved\'
          ORDER BY u.lastName ASC, u.firstName ASC'
     );
     $stmt->execute([
@@ -1020,7 +1020,8 @@ function applyStudentCustomSchedule(
 function fetchStudentCustomScheduleContext(string $studentId, string $departmentId): array
 {
     $studentStmt = db()->prepare(
-        'SELECT uid, firstName, lastName, email, schoolId, yearLevel, studentType, enrollmentEvalStatus
+        'SELECT uid, firstName, lastName, email, schoolId, yearLevel, studentType,
+                ' . enrollmentEvalStatusSql('userProfile') . ' AS enrollmentEvalStatus
          FROM userProfile
          WHERE uid = :uid AND departmentId = :departmentId AND role = \'Student\'
          LIMIT 1'

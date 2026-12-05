@@ -10,7 +10,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=hdr-1" />
+    <link rel="stylesheet" href="css/app.css?v=hdr-6" />
     <script src="js/theme-boot.js"></script>
     <link rel="stylesheet" href="css/schedule-grid.css?v=block-cap-1" />
   </head>
@@ -99,7 +99,10 @@
         </div>
 
         <div class="module-tabs" role="tablist" aria-label="Build mode" style="margin-bottom: 1rem">
-          <button type="button" class="module-tab is-active" data-irr-tab="block" role="tab">
+          <button type="button" class="module-tab is-active" data-irr-tab="pick" role="tab">
+            Pick subjects
+          </button>
+          <button type="button" class="module-tab" data-irr-tab="block" role="tab">
             Regular block
           </button>
           <button type="button" class="module-tab" data-irr-tab="parse" role="tab">
@@ -110,7 +113,38 @@
           </button>
         </div>
 
-        <div id="pane-block" class="irr-pane">
+        <div id="pane-pick" class="irr-pane">
+          <form id="pick-search-form" class="filter-bar" role="search">
+            <label class="grow">
+              Search subject
+              <input id="pick-q" type="search" autocomplete="off" placeholder="Code or title, e.g. IT 322 or Networking" />
+            </label>
+            <button type="submit" class="btn" style="width: auto; min-width: 110px">Search</button>
+          </form>
+          <p class="panel-sub" id="pick-hint">
+            Search a subject, then pick one block for it. Pick as many subjects as you need, check them on the
+            week grid, then save.
+          </p>
+          <div id="pick-results"></div>
+
+          <div class="pick-tray" id="pick-tray" hidden>
+            <div class="pick-tray__head">
+              <div>
+                <h3 class="form-title" style="margin: 0">Picked subjects</h3>
+                <p class="panel-sub" id="pick-tray-sub" style="margin: 0.25rem 0 0"></p>
+              </div>
+              <div class="pick-tray__actions">
+                <button type="button" class="btn btn-secondary" id="pick-clear" style="width: auto">Clear</button>
+                <button type="button" class="btn" id="pick-save" style="width: auto; min-width: 150px">Save schedule</button>
+              </div>
+            </div>
+            <ul class="pick-tray__list" id="pick-tray-list"></ul>
+            <h3 class="form-title" style="margin: 1rem 0 0.5rem">Week preview</h3>
+            <p class="field-hint" style="margin: 0 0 0.5rem">Current schedule plus your picks (marked NEW).</p>
+            <div id="pick-grid"></div>
+          </div>
+        </div>
+        <div id="pane-block" class="irr-pane" hidden>
           <p class="panel-sub">
             Use a regular class block as the base timetable. Choose <strong>Add to schedule</strong> to keep
             existing meetings, or <strong>Replace all</strong> to start over from this block only.
@@ -154,6 +188,6 @@
     <script src="js/shell.js?v=hdr-2"></script>
     <script src="js/attendance-common.js"></script>
     <script src="js/schedule-grid.js?v=block-cap-1"></script>
-    <script src="js/irregular-schedule.js?v=irr-has-sched-1"></script>
+    <script src="js/irregular-schedule.js?v=pick-3"></script>
   </body>
 </html>

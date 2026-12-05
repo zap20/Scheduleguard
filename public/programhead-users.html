@@ -10,7 +10,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=hdr-1" />
+    <link rel="stylesheet" href="css/app.css?v=fac-2" />
     <script src="js/theme-boot.js"></script>
   </head>
   <body>
@@ -41,67 +41,61 @@
         <div id="student-alert" class="alert alert-error" role="alert"></div>
         <div id="student-success" class="alert alert-success" role="status"></div>
 
-        <form id="add-student-form" class="stack-form inset-form">
-          <div class="form-row">
-            <label>
-              First name
-              <input id="stu-firstName" name="firstName" type="text" required maxlength="100" />
-            </label>
-            <label>
-              Last name
-              <input id="stu-lastName" name="lastName" type="text" required maxlength="100" />
-            </label>
-          </div>
-          <div class="form-row">
-            <label>
-              School ID
-              <input
-                id="stu-schoolId"
-                name="schoolId"
-                type="text"
-                required
-                pattern="\d{4}-\d{3}"
-                placeholder="2026-001"
-                title="Format YYYY-NNN"
-              />
-            </label>
-            <label>
-              Email
-              <input id="stu-email" name="email" type="email" required maxlength="191" />
-            </label>
-          </div>
-          <div class="form-row">
-            <label>
-              Year level
-              <select id="stu-yearLevel" name="yearLevel" required>
-                <option value="1st Year">1st Year</option>
-                <option value="2nd Year">2nd Year</option>
-                <option value="3rd Year">3rd Year</option>
-                <option value="4th Year">4th Year</option>
-              </select>
-            </label>
-            <label>
-              Student type
-              <select id="stu-studentType" name="studentType" required>
-                <option value="Regular">Regular</option>
-                <option value="Irregular">Irregular</option>
-              </select>
-            </label>
-            <label>
-              Admission
-              <select id="stu-admissionType" name="admissionType" required>
-                <option value="New">New student</option>
-                <option value="Transferee">Transferee</option>
-                <option value="Shifter">Shifter</option>
-              </select>
-            </label>
-          </div>
+        <form id="add-student-form" class="stack-form ph-student-form">
+          <label>
+            First name
+            <input id="stu-firstName" name="firstName" type="text" required maxlength="100" />
+          </label>
+          <label>
+            Last name
+            <input id="stu-lastName" name="lastName" type="text" required maxlength="100" />
+          </label>
+          <label>
+            School ID
+            <input
+              id="stu-schoolId"
+              name="schoolId"
+              type="text"
+              required
+              pattern="\d{4}-\d{3}"
+              placeholder="2026-001"
+              title="Format YYYY-NNN"
+            />
+          </label>
+          <label>
+            Email
+            <input id="stu-email" name="email" type="email" required maxlength="191" />
+          </label>
+          <label>
+            Year level
+            <select id="stu-yearLevel" name="yearLevel" required>
+              <option value="1st Year">1st Year</option>
+              <option value="2nd Year">2nd Year</option>
+              <option value="3rd Year">3rd Year</option>
+              <option value="4th Year">4th Year</option>
+            </select>
+          </label>
+          <label>
+            Student type
+            <select id="stu-studentType" name="studentType" required>
+              <option value="Regular">Regular</option>
+              <option value="Irregular">Irregular</option>
+            </select>
+          </label>
+          <label>
+            Admission
+            <select id="stu-admissionType" name="admissionType" required>
+              <option value="New">New student</option>
+              <option value="Transferee">Transferee</option>
+              <option value="Shifter">Shifter</option>
+            </select>
+          </label>
           <label>
             Password
-            <input id="stu-password" name="password" type="password" required minlength="8" />
+            <input id="stu-password" name="password" type="password" required minlength="8" placeholder="At least 8 characters" />
           </label>
-          <div class="modal-actions" style="justify-content: flex-start">
-            <button class="btn" type="submit" style="width: auto; min-width: 140px">Create student</button>
+          <div class="ph-student-form__actions">
+            <button class="btn" type="submit">Create student</button>
           </div>
         </form>
       </section>
@@ -115,27 +109,50 @@
               assign class blocks, and/or build custom irregular schedules.
             </p>
           </div>
-          <div class="count-chip"><span id="faculty-count">0</span> faculty</div>
+          <div class="fac-stats">
+            <div class="count-chip"><span id="faculty-count">0</span> faculty</div>
+            <div class="count-chip fac-stats__access"><span id="faculty-access-count">0</span> with access</div>
+          </div>
         </div>
-
+        <div class="fac-toolbar">
+          <label class="fac-search">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+            <span class="sr-only">Search faculty</span>
+            <input id="faculty-q" type="search" placeholder="Search faculty by name or email" autocomplete="off" />
+            <button id="faculty-q-clear" class="fac-search__clear" type="button" aria-label="Clear search" hidden>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+            </button>
+          </label>
+          <div class="fac-filters" role="group" aria-label="Filter faculty">
+            <button type="button" data-fac-filter="all" aria-pressed="true">All</button>
+            <button type="button" data-fac-filter="access" aria-pressed="false">Has access</button>
+            <button type="button" data-fac-filter="none" aria-pressed="false">No access</button>
+          </div>
+        </div>
+        <p id="faculty-result" class="fac-result" aria-live="polite"></p>
         <div id="faculty-alert" class="alert alert-error" role="alert"></div>
         <div id="faculty-success" class="alert alert-success" role="status"></div>
 
         <div class="table-wrap">
-          <table class="data-table">
+          <table class="data-table fac-table">
             <thead>
               <tr>
                 <th>Faculty</th>
                 <th>Status</th>
-                <th>Add student</th>
-                <th>Evaluate</th>
-                <th>Assign block</th>
-                <th>Irregular schedule</th>
+                <th class="fac-col-switch">Add student</th>
+                <th class="fac-col-switch">Evaluate</th>
+                <th class="fac-col-switch">Assign block</th>
+                <th class="fac-col-switch">Irregular schedule</th>
               </tr>
             </thead>
             <tbody id="faculty-body"></tbody>
           </table>
           <p id="faculty-empty" class="empty-state" hidden>No faculty in your department.</p>
+          <div id="faculty-nomatch" class="fac-nomatch" hidden>
+            <p id="faculty-nomatch-title" class="fac-nomatch__title"></p>
+            <p>Try a last name, a first name or part of an email.</p>
+            <button id="faculty-nomatch-clear" class="btn btn-secondary" type="button">Clear search</button>
+          </div>
         </div>
       </section>
     </div>
@@ -143,6 +160,6 @@
     <script src="js/api.js"></script>
     <script src="js/shell.js?v=hdr-2"></script>
     <script src="js/attendance-common.js"></script>
-    <script src="js/programhead-users.js?v=1"></script>
+    <script src="js/programhead-users.js?v=fac-2"></script>
   </body>
 </html>

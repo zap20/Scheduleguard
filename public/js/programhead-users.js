@@ -82,52 +82,99 @@
   }
 
   let facultyCache = [];
+  let facultyQuery = "";
+  let facultyFilter = "all";
 
-  function renderFaculty(rows) {
-    document.getElementById("faculty-count").textContent = String(rows.length);
-    if (!rows.length) {
+  const FLAGS = [
+    ["evaluatorCanAddStudent", "Add student"],
+    ["evaluatorCanEvaluate", "Evaluate"],
+    ["evaluatorCanAssignBlock", "Assign block"],
+    ["evaluatorCanAssignIrregular", "Irregular schedule"],
+  ];
+
+  const searchInput = document.getElementById("faculty-q");
+  const searchClear = document.getElementById("faculty-q-clear");
+  const resultEl = document.getElementById("faculty-result");
+  const noMatchEl = document.getElementById("faculty-nomatch");
+
+  function hasAccess(row) {
+    return FLAGS.some(function (f) { return !!row[f[0]]; });
+  }
+
+  function initials(name) {
+    const parts = String(name || "").trim().split(/\s+/);
+    return ((parts[0] || "").charAt(0) + (parts.length > 1 ? parts[parts.length - 1].charAt(0) : "")).toUpperCase();
+  }
+
+  function matchesQuery(row, q) {
+    if (!q) return true;
+    const name = String(row.fullName || "").toLowerCase();
+    const email = String(row.email || "").toLowerCase();
+    return q.split(/\s+/).every(function (word) {
+      return name.indexOf(word) !== -1 || email.indexOf(word) !== -1;
+    });
+  }
+
+  function updateCounts() {
+    document.getElementById("faculty-count").textContent = String(facultyCache.length);
+    document.getElementById("faculty-access-count").textContent = String(facultyCache.filter(hasAccess).length);
+  }
+
+  function renderFaculty() {
+    updateCounts();
+    const q = facultyQuery.trim().toLowerCase();
+    searchClear.hidden = facultyQuery === "";
+    document.querySelectorAll("[data-fac-filter]").forEach(function (btn) {
+      btn.setAttribute("aria-pressed", btn.getAttribute("data-fac-filter") === facultyFilter ? "true" : "false");
+    });
+
+    if (!facultyCache.length) {
       facultyBody.innerHTML = "";
       facultyEmpty.hidden = false;
+      noMatchEl.hidden = true;
+      resultEl.textContent = "";
       return;
     }
     facultyEmpty.hidden = true;
+
+    const rows = facultyCache.filter(function (row) {
+      if (!matchesQuery(row, q)) return false;
+      if (facultyFilter === "access") return hasAccess(row);
+      if (facultyFilter === "none") return !hasAccess(row);
+      return true;
+    });
+
+    resultEl.textContent =
+      "Showing " + rows.length + " of " + facultyCache.length + " faculty" +
+      (q ? " for “" + facultyQuery.trim() + "”" : "");
+    noMatchEl.hidden = rows.length > 0;
+    document.getElementById("faculty-nomatch-title").textContent = q
+      ? "No faculty match “" + facultyQuery.trim() + "”"
+      : facultyFilter === "access"
+        ? "No faculty have access yet"
+        : "Every faculty member has some access";
+
     facultyBody.innerHTML = rows
       .map(function (row) {
-        function check(field, checked) {
+        const active = row.status === "Active";
+        const switches = FLAGS.map(function (f) {
           return (
-            '<label class="check-row" style="margin:0">' +
-            '<input type="checkbox" data-faculty-id="' +
-            escapeHtml(row.uid) +
-            '" data-flag="' +
-            field +
-            '"' +
-            (checked ? " checked" : "") +
-            (row.status !== "Active" ? " disabled" : "") +
-            " /> Enable</label>"
+            '<td class="fac-col-switch">' +
+            '<input type="checkbox" role="switch" class="fac-switch" data-faculty-id="' + escapeHtml(row.uid) +
+            '" data-flag="' + f[0] + '" aria-label="' + escapeHtml(f[1] + " for " + row.fullName) + '"' +
+            (row[f[0]] ? " checked" : "") + (active ? "" : " disabled") + " />" +
+            "</td>"
           );
-        }
+        }).join("");
         return (
           "<tr>" +
-          '<td class="cell-strong">' +
-          escapeHtml(row.fullName) +
-          '<div class="cell-muted">' +
-          escapeHtml(row.email) +
+          '<td><div class="fac-person">' +
+          '<span class="fac-avatar" aria-hidden="true">' + escapeHtml(initials(row.fullName)) + "</span>" +
+          '<div><div class="cell-strong">' + escapeHtml(row.fullName) + "</div>" +
+          '<div class="cell-muted">' + escapeHtml(row.email) + "</div></div>" +
           "</div></td>" +
-          "<td>" +
-          escapeHtml(row.status) +
-          "</td>" +
-          "<td>" +
-          check("evaluatorCanAddStudent", row.evaluatorCanAddStudent) +
-          "</td>" +
-          "<td>" +
-          check("evaluatorCanEvaluate", row.evaluatorCanEvaluate) +
-          "</td>" +
-          "<td>" +
-          check("evaluatorCanAssignBlock", row.evaluatorCanAssignBlock) +
-          "</td>" +
-          "<td>" +
-          check("evaluatorCanAssignIrregular", row.evaluatorCanAssignIrregular) +
-          "</td>" +
+          '<td><span class="fac-status' + (active ? "" : " fac-status--off") + '">' + escapeHtml(row.status) + "</span></td>" +
+          switches +
           "</tr>"
         );
       })
@@ -146,6 +193,11 @@
             method: "PATCH",
             body: JSON.stringify(payload),
           });
+          const row = facultyCache.find(function (r) { return String(r.uid) === String(facultyId); });
+          if (row) {
+            FLAGS.forEach(function (f) { row[f[0]] = !!payload[f[0]]; });
+          }
+          updateCounts();
           showFacultySuccess(
             "Updated evaluator permissions for " +
               (rowName(facultyId, facultyCache) || "faculty") +
@@ -159,10 +211,38 @@
     });
   }
 
+  searchInput.addEventListener("input", function () {
+    facultyQuery = searchInput.value;
+    renderFaculty();
+  });
+  searchInput.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && searchInput.value) {
+      e.preventDefault();
+      searchInput.value = "";
+      facultyQuery = "";
+      renderFaculty();
+    }
+  });
+  function clearSearch() {
+    searchInput.value = "";
+    facultyQuery = "";
+    facultyFilter = "all";
+    renderFaculty();
+    searchInput.focus();
+  }
+  searchClear.addEventListener("click", clearSearch);
+  document.getElementById("faculty-nomatch-clear").addEventListener("click", clearSearch);
+  document.querySelectorAll("[data-fac-filter]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      facultyFilter = btn.getAttribute("data-fac-filter");
+      renderFaculty();
+    });
+  });
+
   async function loadFaculty() {
     const res = await Api.api("/faculty/evaluators.php");
     facultyCache = res.data.faculty || [];
-    renderFaculty(facultyCache);
+    renderFaculty();
   }
 
   if (addStudentForm) {

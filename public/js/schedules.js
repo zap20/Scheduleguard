@@ -670,21 +670,17 @@
       "<div><dt>Blocks</dt><dd>" +
       escapeHtml(
         parsed.splitByMajor && parsed.curriculumGroupMeta && parsed.curriculumGroupMeta.length > 1
-          ? parsed.curriculumGroupMeta
+          ? (parsed.blockCount || 1) +
+            " (" +
+            parsed.curriculumGroupMeta
               .map(function (g) {
-                return String(parsed.blockCount || 1) + " " + (g.majorName || g.prefix || "track");
+                return String(g.blockCount) + " " + (g.majorName || g.prefix || "track");
               })
               .join(" + ") +
-            " (" +
-            (parsed.totalBlockCount != null
-              ? parsed.totalBlockCount
-              : (parsed.blockCount || 1) * parsed.curriculumGroupMeta.length) +
-            " total)"
-          : (parsed.totalBlockCount != null
-              ? parsed.totalBlockCount
-              : parsed.blockCount != null
-                ? parsed.blockCount
-                : 1)
+            ")"
+          : parsed.blockCount != null
+            ? parsed.blockCount
+            : 1
       ) +
       "</dd></div>" +
       "<div><dt>Days</dt><dd>" +

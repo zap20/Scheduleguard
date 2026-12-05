@@ -248,25 +248,24 @@
   }
 
   function openModal(studentId, name, year, type, idLine) {
+    const row = allStudents.find(function (r) {
+      return String(r.uid) === String(studentId);
+    }) || {};
+    const parts = String(name || "").trim().split(/\s+/);
     document.getElementById("eval-student-id").value = studentId || "";
     document.getElementById("eval-student-summary").textContent =
-      "Approve this student for " + termLabel + "?";
-    document.getElementById("eval-details").innerHTML =
-      "<div><dt>Student</dt><dd>" +
-      escapeHtml(name) +
-      "</dd></div>" +
-      "<div><dt>Year level</dt><dd>" +
-      escapeHtml(year) +
-      "</dd></div>" +
-      "<div><dt>Status (semester)</dt><dd>" +
-      escapeHtml(type) +
-      "</dd></div>" +
-      (idLine
-        ? "<div><dt>ID / Email</dt><dd>" + escapeHtml(idLine) + "</dd></div>"
-        : "") +
-      "<div><dt>Semester</dt><dd>" +
-      escapeHtml(termLabel) +
-      "</dd></div>";
+      "Check the details, choose Regular or Irregular, then approve for " + termLabel + ".";
+    document.getElementById("eval-firstName").value = row.firstName || parts.slice(0, -1).join(" ") || "";
+    document.getElementById("eval-lastName").value = row.lastName || parts.slice(-1).join("") || "";
+    document.getElementById("eval-schoolId").value = row.schoolId || "";
+    const yearSelect = document.getElementById("eval-yearLevel");
+    yearSelect.value = row.yearLevel || year || "1st Year";
+    if (!yearSelect.value) yearSelect.value = "1st Year";
+    document.getElementById("eval-email").textContent = row.email ? "Email: " + row.email : "";
+    const current = /^irregular$/i.test(String(type || "")) ? "Irregular" : "Regular";
+    document.querySelectorAll('input[name="eval-type"]').forEach(function (radio) {
+      radio.checked = radio.value === current;
+    });
     document.getElementById("eval-notes").value = "";
     modal.hidden = false;
   }
@@ -324,10 +323,19 @@
         body: JSON.stringify({
           studentId: document.getElementById("eval-student-id").value,
           notes: document.getElementById("eval-notes").value.trim(),
+          studentType: (document.querySelector('input[name="eval-type"]:checked') || {}).value || "",
+          firstName: document.getElementById("eval-firstName").value.trim(),
+          lastName: document.getElementById("eval-lastName").value.trim(),
+          schoolId: document.getElementById("eval-schoolId").value.trim().toUpperCase(),
+          yearLevel: document.getElementById("eval-yearLevel").value,
         }),
       });
       modal.hidden = true;
-      showSuccess("Student approved for " + termLabel + ". They can be added on Enrollment.");
+      const chosenType = (document.querySelector('input[name="eval-type"]:checked') || {}).value || "Regular";
+      showSuccess(
+        "Student approved for " + termLabel + " as " + chosenType + ". " +
+          (chosenType === "Irregular" ? "Add their subjects on Irregular schedule." : "They can be added on Enrollment.")
+      );
       await load();
     } catch (err) {
       showError(err.message || "Approval failed.");
@@ -337,4 +345,22 @@
   });
 
   await load();
+
+  // evaluation.html?studentId=… (from the Blocking search) opens that student's evaluation.
+  const linkedId = new URLSearchParams(window.location.search).get("studentId");
+  if (linkedId) {
+    const row = allStudents.find(function (r) {
+      return String(r.uid) === linkedId;
+    });
+    if (!row) {
+      showError("That student is not waiting for evaluation (they may be on a blocking hold or already approved).");
+    } else if (/^approved$/i.test(evalStatusOf(row))) {
+      showSuccess(row.fullName + " is already approved for " + termLabel + ".");
+    } else {
+      const q = document.getElementById("filter-q");
+      q.value = row.fullName;
+      render();
+      openModal(row.uid, row.fullName, row.yearLevel || "Year unset", studentTypeOf(row), row.schoolId || row.email || "");
+    }
+  }
 })();

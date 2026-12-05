@@ -670,13 +670,11 @@
   function renderProgramHead(d) {
     const pipeline = d.pipeline || {};
     const blocks = d.classBlocks || {};
-    const blocking = d.blocking || {};
     const schedules = d.schedules || {};
     const distribution = d.distribution || {};
     const suggestions = d.suggestions || [];
     const years = d.yearLevels || [];
     const unscheduled = blocks.withoutSchedulePreview || [];
-    const reasons = blocking.reasons || [];
 
     setHeader(
       joinParts([d.department && d.department.name, d.term && d.term.label]),
@@ -690,7 +688,6 @@
         sub: Number(pipeline.rejected) > 0 ? plural(pipeline.rejected, "student") + " rejected at evaluation" : "",
         action: link(pipeline.hrefEvaluation || "evaluation.html", "Open evaluation", "db-btn"),
         body: stackedBar([
-          { label: "Blocked", value: pipeline.blocked || 0, tone: "red", note: "Need a hold cleared" },
           { label: "To evaluate", value: pipeline.readyToEvaluate || 0, tone: "amber", note: "Waiting on you" },
           { label: "Ready to enroll", value: pipeline.readyToEnroll || 0, tone: "teal-mid", note: "Need a class block" },
           { label: "Enrolled", value: pipeline.enrolled || 0, tone: "teal", note: "Done" },
@@ -721,7 +718,6 @@
               [
                 { label: "Year", className: "is-nowrap", render: function (r) { return "<strong>" + escapeHtml(r.yearLevel) + "</strong>"; } },
                 numberColumn("Students", "students"),
-                numberColumn("Blocked", "blocked"),
                 numberColumn("Not evaluated", "notEvaluated"),
                 numberColumn("Not enrolled", "notEnrolled"),
                 numberColumn("Ready", "readyToEnroll"),
@@ -742,20 +738,6 @@
           : empty("No year-level data for this department yet."),
       }) +
       '<div class="db-cols db-cols--3">' +
-      card({
-        title: "Blocking",
-        sub:
-          plural(blocking.active || 0, "active hold") + " on " + plural(blocking.studentsBlocked || 0, "student") +
-          ", " + num(blocking.cleared) + " cleared",
-        body: reasons.length
-          ? lines(
-              reasons.map(function (r) {
-                return [r.reason, num(r.count)];
-              })
-            )
-          : empty("No active blocking reasons."),
-        foot: link(blocking.href || "blocking.html", "Open blocking"),
-      }) +
       card({
         title: "Class blocks",
         sub:

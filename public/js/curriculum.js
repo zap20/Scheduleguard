@@ -512,7 +512,11 @@
           venueChipHtml(venueInfo(row)) +
           '<div class="venue-detail">' +
           escapeHtml(venueInfo(row).detail) +
-          "</div></td>" +
+          "</div>" +
+          (row.timeWindowStart && row.timeWindowEnd
+            ? '<div class="tw-chip">' + escapeHtml(clockLabel(row.timeWindowStart) + " – " + clockLabel(row.timeWindowEnd)) + "</div>"
+            : "") +
+          "</td>" +
           "<td>" +
           escapeHtml(row.units) +
           "</td>" +
@@ -615,6 +619,43 @@
     renderSubjects(res.data.subjects || []);
   }
 
+  const twEnabled = document.getElementById("subject-tw-enabled");
+  const twTimes = document.getElementById("subject-tw-times");
+  const twStart = document.getElementById("subject-tw-start");
+  const twEnd = document.getElementById("subject-tw-end");
+  const twHint = document.getElementById("subject-tw-hint");
+
+  function clockLabel(hhmm) {
+    const m = String(hhmm || "").match(/^(\d{1,2}):(\d{2})/);
+    if (!m) return "";
+    const h = Number(m[1]);
+    return ((h + 11) % 12) + 1 + ":" + m[2] + (h < 12 ? " AM" : " PM");
+  }
+
+  function syncTimeWindow() {
+    const on = twEnabled.checked;
+    twTimes.hidden = !on;
+    twHint.textContent = on
+      ? "Generated schedules place it only between " + clockLabel(twStart.value) + " and " +
+        clockLabel(twEnd.value) + ". Manual times outside this range are refused. " +
+        "Applies to this subject code in every curriculum of the department."
+      : "Off: the subject can be scheduled any time from 7:00 AM to 9:00 PM.";
+  }
+
+  function setTimeWindow(row) {
+    const start = row && row.timeWindowStart;
+    const end = row && row.timeWindowEnd;
+    twEnabled.checked = !!(start && end);
+    twStart.value = start || "07:00";
+    twEnd.value = end || "18:00";
+    syncTimeWindow();
+  }
+
+  [twEnabled, twStart, twEnd].forEach(function (el) {
+    el.addEventListener("input", syncTimeWindow);
+    el.addEventListener("change", syncTimeWindow);
+  });
+
   function openModal(row) {
     hideModalError();
     document.getElementById("subject-modal-title").textContent = row
@@ -636,6 +677,7 @@
     lectureHoursInput.value = row ? row.lectureHours ?? 0 : 0;
     labHoursInput.value = row ? row.labHours ?? 0 : 0;
     setVenue(venueFromRow(row));
+    setTimeWindow(row);
     if (!isDepartmentScoped) {
       ownerSelect.value = row ? row.departmentId : "";
     }
@@ -652,6 +694,7 @@
     document.getElementById("subject-uid").value = "";
     typeSelect.value = "MAJOR";
     setVenue("any");
+    setTimeWindow(null);
     syncTypeFields();
     syncSessionHint();
   }
@@ -747,6 +790,9 @@
       gymOnly: getVenue() === "gym",
       campusOnly: getVenue() === "campus",
       requiresRoom: getVenue() !== "none",
+      timeWindowEnabled: twEnabled.checked,
+      timeWindowStart: twEnabled.checked ? twStart.value : null,
+      timeWindowEnd: twEnabled.checked ? twEnd.value : null,
       servingDepartmentName: servingName,
       servingDepartmentId: "",
     };

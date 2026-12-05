@@ -10,7 +10,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=hdr-1" />
+    <link rel="stylesheet" href="css/app.css?v=hdr-6" />
     <script src="js/theme-boot.js"></script>
     <link rel="stylesheet" href="css/schedule-grid.css?v=split-label-1" />
   </head>
@@ -27,6 +27,40 @@
           <button id="logout-btn" class="btn btn-secondary" type="button">Sign out</button>
         </div>
       </header>
+
+      <section class="panel" style="margin-bottom: 1rem" id="find-panel">
+        <div class="panel-head">
+          <div>
+            <h2>Find a student</h2>
+            <p class="panel-sub">
+              Search by name or student number, then add a class block or a subject.
+            </p>
+          </div>
+        </div>
+        <div class="filter-bar">
+          <label class="grow">
+            Student name or number
+            <input id="find-q" type="search" autocomplete="off" placeholder="e.g. Aaron Bell or 2026-S0357" />
+          </label>
+        </div>
+        <div id="find-alert" class="alert alert-error" role="alert"></div>
+        <div id="find-success" class="alert alert-success" role="status"></div>
+        <p id="find-hint" class="field-hint">Type at least 2 characters.</p>
+        <div class="table-wrap" id="find-table-wrap" hidden>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Student</th>
+                <th>Student no.</th>
+                <th>Year / type</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="find-body"></tbody>
+          </table>
+        </div>
+      </section>
 
       <section class="panel" style="margin-bottom: 1rem" id="blocks-panel">
         <div class="panel-head">
@@ -177,6 +211,6 @@
     <script src="js/shell.js?v=hdr-2"></script>
     <script src="js/attendance-common.js"></script>
     <script src="js/schedule-grid.js?v=block-cap-1"></script>
-    <script src="js/enrollment.js?v=split-label-1"></script>
+    <script src="js/enrollment.js?v=find-3"></script>
   </body>
 </html>

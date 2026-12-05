@@ -182,7 +182,9 @@ function generateScheduleOptions(array $input): array
             }
         }
     }
-    $subjects = optimizerPrioritizeSessionsForSpread($sessionUnits, $reservedAssignments);
+    $subjects = optimizerPlaceWindowedSessionsFirst(
+        optimizerPrioritizeSessionsForSpread($sessionUnits, $reservedAssignments)
+    );
 
     if ($needsAnyRoom && $rooms === []) {
         throw new InvalidArgumentException('At least one room is required.');
@@ -753,12 +755,57 @@ function optimizerSortRoomsForPacking(array $rooms): array
  * @param list<array<string,mixed>> $slotCatalog
  * @return list<array<string,mixed>>
  */
-function optimizerSlotsMatchingDuration(array $slotCatalog, int $duration): array
+function optimizerSlotsMatchingDuration(array $slotCatalog, int $duration, ?array $session = null): array
 {
     return array_values(array_filter(
         $slotCatalog,
         static fn (array $s): bool => (int) ($s['durationMinutes'] ?? 0) === $duration
+            && ($session === null || optimizerSlotInSessionWindow($s, $session))
     ));
+}
+
+/**
+ * Sessions limited to a time range (e.g. PE 7:00 AM – 4:00 PM) have the fewest
+ * usable slots, so they are placed before the free ones; otherwise the block's
+ * other classes can fill the range first and the limited subject has nowhere to go.
+ * Tighter ranges go first; the existing order is kept otherwise.
+ *
+ * @param list<array<string,mixed>> $sessions
+ * @return list<array<string,mixed>>
+ */
+function optimizerPlaceWindowedSessionsFirst(array $sessions): array
+{
+    $indexed = [];
+    foreach ($sessions as $i => $session) {
+        $start = $session['windowStartMinutes'] ?? null;
+        $end = $session['windowEndMinutes'] ?? null;
+        $width = ($start !== null && $end !== null) ? ((int) $end - (int) $start) : PHP_INT_MAX;
+        $indexed[] = ['i' => $i, 'width' => $width, 'session' => $session];
+    }
+    usort($indexed, static function (array $a, array $b): int {
+        return ($a['width'] <=> $b['width']) ?: ($a['i'] <=> $b['i']);
+    });
+
+    return array_map(static fn (array $row): array => $row['session'], $indexed);
+}
+
+/**
+ * True when a slot (or placed gene) sits inside the subject's allowed time range,
+ * e.g. PE limited to 7:00 AM – 6:00 PM. Sessions without a range accept any slot.
+ *
+ * @param array<string,mixed> $slot  needs startTime / endTime
+ * @param array<string,mixed> $session
+ */
+function optimizerSlotInSessionWindow(array $slot, array $session): bool
+{
+    $winStart = $session['windowStartMinutes'] ?? null;
+    $winEnd = $session['windowEndMinutes'] ?? null;
+    if ($winStart === null || $winEnd === null) {
+        return true;
+    }
+    $start = optimizerTimeToMinutes(substr((string) ($slot['startTime'] ?? ''), 0, 5));
+    $end = optimizerTimeToMinutes(substr((string) ($slot['endTime'] ?? ''), 0, 5));
+    return $start >= (int) $winStart && $end <= (int) $winEnd;
 }
 
 function optimizerNormalizedSubjectCode(array $row): string
@@ -1549,7 +1596,7 @@ function optimizerRandomChromosome(
     $subjectTimeAnchor = [];
     foreach ($subjects as $subject) {
         $duration = max(30, (int) ($subject['durationMinutes'] ?? 90));
-        $slotsForDuration = optimizerSlotsMatchingDuration($slotCatalog, $duration);
+        $slotsForDuration = optimizerSlotsMatchingDuration($slotCatalog, $duration, $subject);
         $usableRooms = optimizerRoomsForSubject($rooms, $subject, $expectedHeadcount);
         $realSubjectId = (string) ($subject['subjectId'] ?? $subject['uid']);
         $kind = strtoupper(trim((string) ($subject['sessionKind'] ?? '')));
@@ -1576,7 +1623,7 @@ function optimizerRandomChromosome(
         if ($picked === null && $isSecondSplit) {
             $mateIdx = optimizerFindSplitMateIndex($chrome, $subject);
             $fullDuration = max($duration, (int) ($subject['collapseDurationMinutes'] ?? 0));
-            $fullSlots = optimizerSlotsMatchingDuration($slotCatalog, $fullDuration);
+            $fullSlots = optimizerSlotsMatchingDuration($slotCatalog, $fullDuration, $subject);
             if ($mateIdx !== null && $fullSlots !== []) {
                 $collapsed = $subject;
                 $collapsed['durationMinutes'] = $fullDuration;
@@ -1603,7 +1650,9 @@ function optimizerRandomChromosome(
         }
 
         if ($picked === null) {
-            $fallbackSlot = $slotsForDuration[0] ?? $slotCatalog[0] ?? null;
+            // Never fall back to a time outside the subject's allowed range.
+            $fallbackSlot = $slotsForDuration[0]
+                ?? (optimizerSlotInSessionWindow($slotCatalog[0] ?? [], $subject) ? ($slotCatalog[0] ?? null) : null);
             if ($fallbackSlot === null) {
                 $picked = optimizerPlaceholderGene($subject);
             } else {
@@ -1800,7 +1849,7 @@ function optimizerMutate(
 
     if (mt_rand(0, 1) === 0) {
         $duration = max(30, (int) ($session['durationMinutes'] ?? $chrome[$idx]['durationMinutes'] ?? 90));
-        $slots = optimizerSlotsMatchingDuration($slotCatalog, $duration);
+        $slots = optimizerSlotsMatchingDuration($slotCatalog, $duration, $session);
         if ($slots !== []) {
             $subjectId = (string) ($chrome[$idx]['subjectId'] ?? '');
             $sessionUid = (string) ($chrome[$idx]['sessionUid'] ?? $subjectId);
@@ -1913,7 +1962,7 @@ function optimizerRepair(
             $usableRooms = optimizerRoomsForSubject($rooms, $session, $expectedHeadcount);
             $allowEmptyRoom = !optimizerGeneRequiresRoom($chrome[$idx], $session);
             $duration = max(30, (int) ($session['durationMinutes'] ?? $chrome[$idx]['durationMinutes'] ?? 90));
-            $slots = optimizerSlotsMatchingDuration($slotCatalog, $duration);
+            $slots = optimizerSlotsMatchingDuration($slotCatalog, $duration, $session);
             if ($slots === []) {
                 continue;
             }
@@ -2095,6 +2144,12 @@ function optimizerEvaluate(
         }
         if (optimizerConflictsWithReserved($chrome[$i], $reserved)) {
             $conflictIndexes[$i] = $i;
+        }
+        if (!optimizerIsPlaceholderGene($chrome[$i])) {
+            $windowSession = optimizerSubjectForGene($subjects, $chrome[$i]);
+            if ($windowSession !== null && !optimizerSlotInSessionWindow($chrome[$i], $windowSession)) {
+                $conflictIndexes[$i] = $i;
+            }
         }
     }
     $conflictIndexes = array_values($conflictIndexes);

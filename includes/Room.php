@@ -649,3 +649,27 @@ function roomIdAllowsScheduleOverlap(string $roomId): bool
 
     return $cache[$roomId];
 }
+
+/**
+ * Delete a room that no schedule row (any term) points to.
+ *
+ * @return array<string,mixed> the deleted room
+ */
+function deleteRoom(string $roomId): array
+{
+    $room = fetchRoomById(trim($roomId));
+    if ($room === null) {
+        throw new InvalidArgumentException('Room not found.');
+    }
+    $stmt = db()->prepare('SELECT COUNT(*) FROM schedule WHERE roomId = :uid');
+    $stmt->execute([':uid' => $room['uid']]);
+    $meetings = (int) $stmt->fetchColumn();
+    if ($meetings > 0) {
+        throw new InvalidArgumentException(sprintf(
+            'This room still has %d scheduled meeting(s) across all terms. Remove or move them first.',
+            $meetings
+        ));
+    }
+    db()->prepare('DELETE FROM room WHERE uid = :uid')->execute([':uid' => $room['uid']]);
+    return $room;
+}

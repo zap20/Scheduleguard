@@ -14,8 +14,33 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
 }
 
 $user = requireRoles(['Student']);
+$term = currentTermWindow();
+
+// The student's class block(s) this term; their own "Custom — …" block only holds extra subjects.
+$blockStmt = db()->prepare(
+    'SELECT cb.name FROM classBlockMember m
+     INNER JOIN classBlock cb ON cb.uid = m.classBlockId
+     WHERE m.studentId = :studentId
+       AND cb.academicYear = :academicYear
+       AND cb.semester = :semester
+       AND cb.name NOT LIKE :customPrefix
+     ORDER BY cb.name'
+);
+$blockStmt->execute([
+    ':studentId' => $user['uid'],
+    ':academicYear' => $term['academicYear'],
+    ':semester' => $term['semester'],
+    ':customPrefix' => 'Custom — %',
+]);
+
+$profileStmt = db()->prepare('SELECT yearLevel, studentType FROM userProfile WHERE uid = :uid LIMIT 1');
+$profileStmt->execute([':uid' => $user['uid']]);
+$profile = $profileStmt->fetch() ?: [];
 
 jsonSuccess([
-    'term' => currentTermWindow(),
+    'term' => $term,
+    'classBlocks' => array_map('strval', $blockStmt->fetchAll(PDO::FETCH_COLUMN)),
+    'yearLevel' => (string) ($profile['yearLevel'] ?? ''),
+    'studentType' => (string) ($profile['studentType'] ?? ''),
     'schedules' => fetchDistributedStudentSchedule($user['uid']),
 ]);

@@ -11,7 +11,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=hdr-1" />
+    <link rel="stylesheet" href="css/app.css?v=tw-1" />
     <script src="js/theme-boot.js"></script>
   </head>
   <body>
@@ -462,6 +462,26 @@
             <p class="venue-note" id="subject-venue-note"></p>
           </fieldset>
 
+          <fieldset class="tw-field">
+            <legend>Allowed time</legend>
+            <label class="tw-toggle">
+              <input type="checkbox" role="switch" class="fac-switch" id="subject-tw-enabled" />
+              <span>Only schedule this subject within a time range</span>
+            </label>
+            <div class="tw-times" id="subject-tw-times" hidden>
+              <label>
+                Starts at
+                <input type="time" id="subject-tw-start" min="07:00" max="21:00" step="1800" value="07:00" />
+              </label>
+              <span class="tw-dash" aria-hidden="true">–</span>
+              <label>
+                Ends by
+                <input type="time" id="subject-tw-end" min="07:00" max="21:00" step="1800" value="18:00" />
+              </label>
+            </div>
+            <p class="field-hint" id="subject-tw-hint">Off: the subject can be scheduled any time from 7:00 AM to 9:00 PM.</p>
+          </fieldset>
+
           <div class="modal-actions">
             <button type="button" class="btn btn-secondary" id="subject-cancel">Cancel</button>
             <button type="submit" class="btn subject-modal-save">Save</button>
@@ -474,6 +494,6 @@
     <script src="js/auth.js?v=20260818-curric1"></script>
     <script src="js/attendance-common.js?v=20260818-curric1"></script>
     <script src="js/shell.js?v=hdr-2"></script>
-    <script src="js/curriculum.js?v=venue-7"></script>
+    <script src="js/curriculum.js?v=tw-2"></script>
   </body>
 </html>

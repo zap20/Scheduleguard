@@ -10,8 +10,8 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=hdr-1" />
-    <link rel="stylesheet" href="css/dean.css?v=dean-16" />
+    <link rel="stylesheet" href="css/app.css?v=hdr-6" />
+    <link rel="stylesheet" href="css/dean.css?v=dean-18" />
     <script src="js/theme-boot.js"></script>
   </head>
   <body class="dean-page">
@@ -29,43 +29,37 @@
       <section class="panel">
         <div class="panel-head">
           <div>
+            <p class="rm-eyebrow">Rooms · <span id="rm-term">current term</span></p>
             <h2>Room management</h2>
-            <p class="panel-sub">
-              Enter LAB and LECTURE rooms used by schedule generation and manual scheduling.
-              Open <strong>Edit</strong> and check <strong>Enable overlap</strong> for any shared
-              venue — especially rooms whose building is <strong>Campus</strong> (GYM, Field, SEAIT).
-              The weekly grid then splits into pages (GYM 1, Field 2, …) so classes do not stack.
-            </p>
+            <p class="panel-sub">See how booked each room is this term. Pick a room for its week.</p>
           </div>
           <div class="panel-head-actions">
-            <div class="count-chip"><span id="result-count">0</span> shown</div>
             <button id="create-btn" class="btn" type="button" style="width: auto; min-width: 140px">
               Add room
             </button>
           </div>
         </div>
 
-        <form id="filter-form" class="filter-bar">
-          <label>
-            Type
-            <select id="filter-roomType" name="roomType">
-              <option value="">All types</option>
-              <option value="LAB">LAB</option>
-              <option value="LECTURE">LECTURE</option>
-            </select>
-          </label>
-          <label>
+        <div id="rm-tiles" class="rm-tiles"></div>
+
+        <div class="rm-toolbar">
+          <div id="rm-chips" class="rm-chips" role="group" aria-label="Filter rooms"></div>
+          <label class="rm-search">
             Search
-            <input id="filter-q" name="q" type="search" placeholder="Building or name" />
+            <input id="filter-q" type="search" placeholder="Building or name" />
           </label>
-          <button class="btn" type="submit" style="width: auto; min-width: 110px">Apply</button>
-        </form>
+        </div>
 
         <div id="rooms-alert" class="alert alert-error" role="alert"></div>
         <div id="rooms-success" class="alert alert-success" role="status"></div>
 
-        <div id="rooms-body" class="rooms-groups"></div>
-        <p id="rooms-empty" class="empty-state" hidden>No rooms match these filters.</p>
+        <div class="rm-layout">
+          <div class="rm-main">
+            <div id="rooms-body" class="rm-groups"></div>
+            <p id="rooms-empty" class="empty-state" hidden>No rooms match these filters.</p>
+          </div>
+          <aside id="rm-detail" class="rm-detail" aria-live="polite" hidden></aside>
+        </div>
       </section>
     </div>
 
@@ -115,6 +109,6 @@
     <script src="js/auth.js"></script>
     <script src="js/attendance-common.js"></script>
     <script src="js/shell.js?v=hdr-2"></script>
-    <script src="js/rooms.js?v=overlap-3"></script>
+    <script src="js/rooms.js?v=delete-1"></script>
   </body>
 </html>

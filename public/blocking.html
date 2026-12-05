@@ -10,22 +10,99 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=hdr-1" />
+    <link rel="stylesheet" href="css/app.css?v=hdr-6" />
     <script src="js/theme-boot.js"></script>
+    <link rel="stylesheet" href="css/schedule-grid.css?v=split-label-1" />
   </head>
   <body>
     <div class="app-shell">
       <header class="topbar">
         <div>
           <h1>ScheduleGuard</h1>
-          <div class="meta">Student blocking · <span id="user-label">…</span></div>
+          <div class="meta">Blocking · <span id="user-label">…</span></div>
         </div>
         <div class="topbar-actions">
           <button id="logout-btn" class="btn btn-secondary" type="button">Sign out</button>
         </div>
       </header>
 
-      <section class="panel">
+      <div id="assign-view" hidden>
+        <section class="panel" style="margin-bottom: 1rem">
+          <div class="panel-head">
+            <div>
+              <h2 id="assign-title">Add block</h2>
+              <p class="panel-sub"><strong id="assign-student">…</strong></p>
+              <p class="panel-sub" id="assign-status"></p>
+            </div>
+            <div class="panel-head-actions">
+              <a class="btn btn-secondary" id="assign-back" href="enrollment.html" style="width: auto">&larr; Back to enrollment</a>
+            </div>
+          </div>
+          <div class="filter-bar">
+            <label class="grow">
+              Student name or number
+              <input id="assign-find" type="search" autocomplete="off" placeholder="e.g. Aaron Bell or 2026-S0357" />
+            </label>
+          </div>
+          <div id="assign-find-results" class="assign-find-results"></div>
+          <div id="assign-alert" class="alert alert-error" role="alert"></div>
+          <div id="assign-success" class="alert alert-success" role="status"></div>
+          <p class="field-hint">Select a class block to see its subjects below.</p>
+          <div id="assign-years" class="module-tabs"></div>
+          <div id="assign-cards" class="schedule-card-grid"></div>
+          <p id="assign-empty" class="empty-state" hidden>No class blocks for this year this term.</p>
+        </section>
+
+        <section class="panel" id="assign-roster" style="margin-bottom: 1rem" hidden>
+          <div class="panel-head">
+            <div>
+              <h2 id="assign-roster-title">Enrolled students</h2>
+              <p class="panel-sub" id="assign-roster-sub"></p>
+            </div>
+          </div>
+          <div id="assign-roster-alert" class="alert alert-error" role="alert"></div>
+          <div id="assign-roster-success" class="alert alert-success" role="status"></div>
+          <div class="table-wrap" id="assign-roster-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Student</th><th>School ID</th><th>Year level</th><th>Type</th><th>Added by</th><th><span class="sr-only">Actions</span></th></tr>
+              </thead>
+              <tbody id="assign-roster-body"></tbody>
+            </table>
+          </div>
+          <p id="assign-roster-empty" class="empty-state" hidden>No students are enrolled in this block yet.</p>
+        </section>
+
+        <section class="panel" id="assign-selected" hidden>
+          <div class="panel-head">
+            <div>
+              <h2 id="assign-block-name">Block</h2>
+              <p class="panel-sub" id="assign-block-sub"></p>
+              <p class="field-hint" id="assign-note"></p>
+            </div>
+            <div class="panel-head-actions">
+              <button type="button" class="btn" id="assign-add-block" style="width: auto; min-width: 170px">
+                Add student to block
+              </button>
+            </div>
+          </div>
+          <h3 class="form-title" style="margin: 0 0 0.5rem">Weekly schedule</h3>
+          <div id="assign-grid" class="assign-grid"></div>
+          <h3 class="form-title" style="margin: 1.25rem 0 0.5rem">Subjects</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Subject</th><th>Title</th><th>Meetings</th><th>Instructor</th><th>Action</th></tr>
+              </thead>
+              <tbody id="assign-subjects"></tbody>
+            </table>
+          </div>
+          <p id="assign-no-subjects" class="empty-state" hidden>This block has no scheduled subjects yet.</p>
+        </section>
+
+      </div>
+
+      <section class="panel" id="holds-panel">
         <div class="panel-head">
           <div>
             <h2 id="page-title">Blocking management</h2>
@@ -138,9 +215,23 @@
       </div>
     </div>
 
+    <div id="roster-remove-modal" class="modal confirm-modal" hidden>
+      <div class="modal-card" role="dialog" aria-labelledby="roster-remove-title" aria-describedby="roster-remove-summary">
+        <h3 id="roster-remove-title">Remove student</h3>
+        <p id="roster-remove-summary" class="panel-sub"></p>
+        <p class="field-hint">Their meetings for this block will be cleared so they can be scheduled again.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="roster-remove-cancel" style="width: auto">Cancel</button>
+          <button type="button" class="btn btn-danger" id="roster-remove-confirm" style="width: auto">Remove</button>
+        </div>
+      </div>
+    </div>
+
     <script src="js/api.js"></script>
     <script src="js/shell.js?v=hdr-2"></script>
     <script src="js/attendance-common.js"></script>
-    <script src="js/blocking.js"></script>
+    <script src="js/schedule-grid.js?v=block-cap-1"></script>
+    <script src="js/blocking.js?v=assign-3"></script>
+    <script src="js/blocking-assign.js?v=grid-1"></script>
   </body>
 </html>

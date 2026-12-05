@@ -15,6 +15,112 @@ const SUBJECT_SEMESTERS = ['1st Semester', '2nd Semester', 'Summer'];
 const SUBJECT_ROOM_TYPES = ['LAB', 'LECTURE'];
 const SUBJECT_TYPES = ['MAJOR', 'MINOR'];
 
+/** Earliest and latest times a subject's allowed window may use (matches the scheduler's day). */
+const SUBJECT_WINDOW_MIN = '07:00';
+const SUBJECT_WINDOW_MAX = '21:00';
+
+/** "07:00:00" / "7:00" → "07:00"; anything else → null. */
+function subjectWindowTime(mixed $value): ?string
+{
+    if ($value === null) {
+        return null;
+    }
+    if (!preg_match('/^(\d{1,2}):(\d{2})/', trim((string) $value), $m)) {
+        return null;
+    }
+    $h = (int) $m[1];
+    $min = (int) $m[2];
+    if ($h > 23 || $min > 59) {
+        return null;
+    }
+    return sprintf('%02d:%02d', $h, $min);
+}
+
+/**
+ * The subject's allowed time window in minutes after midnight, or null when it may run any time.
+ *
+ * @param array<string,mixed> $subject
+ * @return array{start:int,end:int}|null
+ */
+function subjectTimeWindowMinutes(array $subject): ?array
+{
+    $start = subjectWindowTime($subject['timeWindowStart'] ?? null);
+    $end = subjectWindowTime($subject['timeWindowEnd'] ?? null);
+    if ($start === null || $end === null) {
+        return null;
+    }
+    [$sh, $sm] = array_map('intval', explode(':', $start));
+    [$eh, $em] = array_map('intval', explode(':', $end));
+    $s = $sh * 60 + $sm;
+    $e = $eh * 60 + $em;
+    return $e > $s ? ['start' => $s, 'end' => $e] : null;
+}
+
+/** "7:00 AM – 6:00 PM" for messages. */
+function subjectTimeWindowLabel(array $subject): string
+{
+    $w = subjectTimeWindowMinutes($subject);
+    if ($w === null) {
+        return '';
+    }
+    $fmt = static function (int $mins): string {
+        $h = intdiv($mins, 60);
+        return sprintf('%d:%02d %s', (($h + 11) % 12) + 1, $mins % 60, $h < 12 ? 'AM' : 'PM');
+    };
+    return $fmt($w['start']) . ' – ' . $fmt($w['end']);
+}
+
+/**
+ * Reads timeWindowEnabled / timeWindowStart / timeWindowEnd from subject input.
+ *
+ * @param array<string,mixed> $input
+ * @return array{0:?string,1:?string}
+ */
+function validateSubjectTimeWindow(array $input): array
+{
+    $enabled = array_key_exists('timeWindowEnabled', $input)
+        ? subjectFlagEnabled($input['timeWindowEnabled'], false)
+        : (($input['timeWindowStart'] ?? null) !== null && ($input['timeWindowStart'] ?? '') !== '');
+    if (!$enabled) {
+        return [null, null];
+    }
+    $start = subjectWindowTime($input['timeWindowStart'] ?? null);
+    $end = subjectWindowTime($input['timeWindowEnd'] ?? null);
+    if ($start === null || $end === null) {
+        throw new InvalidArgumentException('Set both a start and an end time for the allowed time range.');
+    }
+    if ($start < SUBJECT_WINDOW_MIN || $end > SUBJECT_WINDOW_MAX) {
+        throw new InvalidArgumentException('The allowed time range must be between 7:00 AM and 9:00 PM.');
+    }
+    if ($end <= $start) {
+        throw new InvalidArgumentException('The allowed time range must end after it starts.');
+    }
+    $probe = ['timeWindowStart' => $start, 'timeWindowEnd' => $end];
+    $w = subjectTimeWindowMinutes($probe);
+    if ($w === null || $w['end'] - $w['start'] < 60) {
+        throw new InvalidArgumentException('The allowed time range must be at least 1 hour long.');
+    }
+    return [$start, $end];
+}
+
+/**
+ * The same subject code appears once per curriculum (e.g. PE 2 in BSIT and BSIT-BA).
+ * An allowed time range is a rule for the subject itself, so copy it to every
+ * copy of that code owned by the same department.
+ */
+function syncSubjectTimeWindowByCode(string $departmentId, string $code, ?string $start, ?string $end): void
+{
+    db()->prepare(
+        'UPDATE subject SET timeWindowStart = :start, timeWindowEnd = :end
+         WHERE departmentId = :departmentId AND UPPER(TRIM(code)) = :code'
+    )->execute([
+        ':start' => $start,
+        ':end' => $end,
+        ':departmentId' => $departmentId,
+        ':code' => strtoupper(trim($code)),
+    ]);
+}
+
 /**
  * @param array<string,mixed> $row
  * @return array<string,mixed>
@@ -80,6 +186,8 @@ function mapSubjectRow(array $row): array
         'gymOnly' => $gymOnly,
         'campusOnly' => $campusOnly,
         'requiresRoom' => $requiresRoom,
+        'timeWindowStart' => subjectWindowTime($row['timeWindowStart'] ?? null),
+        'timeWindowEnd' => subjectWindowTime($row['timeWindowEnd'] ?? null),
         'status' => (string) $row['status'],
         'createdAt' => (string) $row['createdAt'],
         'sessionSummary' => subjectSessionSummary($lectureHours, $labHours, $gymOnly, $requiresRoom, $campusOnly),
@@ -204,6 +312,8 @@ function subjectSelectSql(): string
                 s.gymOnly,
                 s.campusOnly,
                 s.requiresRoom,
+                s.timeWindowStart,
+                s.timeWindowEnd,
                 s.status,
                 s.createdAt,
                 d.name AS departmentName,
@@ -523,6 +633,7 @@ function expandSubjectIntoSessions(array $subject): array
     $units = isset($subject['units']) ? (float) $subject['units'] : null;
     $gymOnly = subjectIsGymOnly($subject);
     $requiresRoom = subjectRequiresRoom($subject);
+    $window = subjectTimeWindowMinutes($subject);
     $venue = 'LECTURE';
     if (!$requiresRoom) {
         $venue = 'NONE';
@@ -541,7 +652,7 @@ function expandSubjectIntoSessions(array $subject): array
         int $sessionIndex,
         int $sessionCount,
         int $collapseDurationMinutes = 0
-    ) use ($realId, $code, $units, $lectureHours, $labHours, $requiresRoom): array {
+    ) use ($realId, $code, $units, $lectureHours, $labHours, $requiresRoom, $window): array {
         $durationMinutes = max(30, $durationMinutes);
         $collapse = $collapseDurationMinutes > $durationMinutes
             ? $collapseDurationMinutes
@@ -563,6 +674,9 @@ function expandSubjectIntoSessions(array $subject): array
             'sessionKind' => $kind,
             'sessionIndex' => $sessionIndex,
             'sessionCount' => $sessionCount,
+            // Allowed time range (minutes after midnight); null = any time.
+            'windowStartMinutes' => $window['start'] ?? null,
+            'windowEndMinutes' => $window['end'] ?? null,
         ];
     };
 
@@ -807,6 +921,8 @@ function validateSubjectInput(array $input, bool $requireAll = true): array
         $campusOnly = false;
     }
 
+    [$timeWindowStart, $timeWindowEnd] = validateSubjectTimeWindow($input);
+
     if ($departmentId !== '') {
         $stmt = db()->prepare('SELECT uid FROM department WHERE uid = :uid LIMIT 1');
         $stmt->execute([':uid' => $departmentId]);
@@ -849,6 +965,8 @@ function validateSubjectInput(array $input, bool $requireAll = true): array
         'gymOnly' => $gymOnly,
         'campusOnly' => $campusOnly,
         'requiresRoom' => $requiresRoom,
+        'timeWindowStart' => $timeWindowStart,
+        'timeWindowEnd' => $timeWindowEnd,
         'departmentCreated' => $departmentCreated,
     ];
 }
@@ -913,11 +1031,11 @@ function createSubject(array $input): array
         'INSERT INTO subject
             (uid, departmentId, servingDepartmentId, code, title, yearLevel, semester,
              curriculumYear, curriculumId, subjectType, units, lectureHours, labHours, labSessionCount,
-             preferredRoomType, gymOnly, campusOnly, requiresRoom, status, createdAt)
+             preferredRoomType, gymOnly, campusOnly, requiresRoom, timeWindowStart, timeWindowEnd, status, createdAt)
          VALUES
             (:uid, :departmentId, :servingDepartmentId, :code, :title, :yearLevel, :semester,
              :curriculumYear, :curriculumId, :subjectType, :units, :lectureHours, :labHours, :labSessionCount,
-             :preferredRoomType, :gymOnly, :campusOnly, :requiresRoom, :status, NOW())'
+             :preferredRoomType, :gymOnly, :campusOnly, :requiresRoom, :timeWindowStart, :timeWindowEnd, :status, NOW())'
     );
     $stmt->execute([
         ':uid' => $uid,
@@ -938,8 +1056,14 @@ function createSubject(array $input): array
         ':gymOnly' => $data['gymOnly'] ? 1 : 0,
         ':campusOnly' => $data['campusOnly'] ? 1 : 0,
         ':requiresRoom' => $data['requiresRoom'] ? 1 : 0,
+        ':timeWindowStart' => $data['timeWindowStart'],
+        ':timeWindowEnd' => $data['timeWindowEnd'],
         ':status' => SUBJECT_STATUS_ACTIVE,
     ]);
+
+    if ($data['timeWindowStart'] !== null) {
+        syncSubjectTimeWindowByCode($data['departmentId'], $data['code'], $data['timeWindowStart'], $data['timeWindowEnd']);
+    }
 
     $subject = fetchSubjectById($uid);
     if ($subject === null) {
@@ -1016,6 +1140,15 @@ function updateSubject(string $subjectId, array $input): array
         'requiresRoom' => array_key_exists('requiresRoom', $input)
             ? $input['requiresRoom']
             : ($existing['requiresRoom'] ?? true),
+        'timeWindowEnabled' => array_key_exists('timeWindowEnabled', $input)
+            ? $input['timeWindowEnabled']
+            : ($existing['timeWindowStart'] ?? null) !== null,
+        'timeWindowStart' => array_key_exists('timeWindowStart', $input)
+            ? $input['timeWindowStart']
+            : ($existing['timeWindowStart'] ?? null),
+        'timeWindowEnd' => array_key_exists('timeWindowEnd', $input)
+            ? $input['timeWindowEnd']
+            : ($existing['timeWindowEnd'] ?? null),
     ];
 
     $data = validateSubjectInput($merged, true);
@@ -1045,7 +1178,9 @@ function updateSubject(string $subjectId, array $input): array
              preferredRoomType = :preferredRoomType,
              gymOnly = :gymOnly,
              campusOnly = :campusOnly,
-             requiresRoom = :requiresRoom
+             requiresRoom = :requiresRoom,
+             timeWindowStart = :timeWindowStart,
+             timeWindowEnd = :timeWindowEnd
          WHERE uid = :uid'
     );
     $stmt->execute([
@@ -1066,8 +1201,14 @@ function updateSubject(string $subjectId, array $input): array
         ':gymOnly' => $data['gymOnly'] ? 1 : 0,
         ':campusOnly' => $data['campusOnly'] ? 1 : 0,
         ':requiresRoom' => $data['requiresRoom'] ? 1 : 0,
+        ':timeWindowStart' => $data['timeWindowStart'],
+        ':timeWindowEnd' => $data['timeWindowEnd'],
         ':uid' => $subjectId,
     ]);
+
+    if (array_key_exists('timeWindowEnabled', $input) || array_key_exists('timeWindowStart', $input)) {
+        syncSubjectTimeWindowByCode($data['departmentId'], $data['code'], $data['timeWindowStart'], $data['timeWindowEnd']);
+    }
 
     $subject = fetchSubjectById($subjectId);
     if ($subject === null) {

@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 /**
  * Program Head approves a student for class-block assignment this term.
- * Body: { studentId, notes? }
+ * Body: { studentId, notes?, studentType? (Regular | Irregular),
+ *         firstName?, lastName?, schoolId?, yearLevel? }  — details are corrected in the same save.
  */
 
 require_once dirname(__DIR__, 2) . '/includes/bootstrap.php';
@@ -23,6 +24,7 @@ $body = requestBody();
 
 $studentId = trim((string) ($body['studentId'] ?? ''));
 $notes = trim((string) ($body['notes'] ?? ''));
+$studentType = trim((string) ($body['studentType'] ?? ''));
 
 if ($studentId === '') {
     jsonError('studentId is required.', 422);
@@ -36,19 +38,35 @@ if ((string) ($existing['departmentId'] ?? '') !== $departmentId) {
     jsonError('Student is outside your department.', 403);
 }
 
+$details = [];
+foreach (['firstName', 'lastName', 'schoolId', 'yearLevel'] as $field) {
+    if (array_key_exists($field, $body)) {
+        $details[$field] = (string) $body[$field];
+    }
+}
+
+// Details and approval are saved together, or not at all.
+$pdo = db();
+$pdo->beginTransaction();
 try {
+    $detailChanges = $details ? updateStudentDetailsForEvaluation($studentId, $details) : [];
     $student = evaluateStudentForEnrollment(
         $studentId,
         $user['uid'],
         ENROLLMENT_EVAL_APPROVED,
-        $notes
+        $notes,
+        $studentType !== '' ? $studentType : null
     );
+    $pdo->commit();
 } catch (DomainException $e) {
+    $pdo->rollBack();
     jsonError($e->getMessage(), 422);
 } catch (InvalidArgumentException $e) {
+    $pdo->rollBack();
     jsonError($e->getMessage(), 422);
-} catch (RuntimeException $e) {
-    jsonError($e->getMessage(), 500);
+} catch (Throwable $e) {
+    $pdo->rollBack();
+    jsonError($e instanceof RuntimeException ? $e->getMessage() : 'Approval failed.', 500);
 }
 
 $term = currentTermWindow();
@@ -57,11 +75,12 @@ logAudit(
     'UPDATE',
     'student_evaluation',
     sprintf(
-        'Approved %s (%s, %s) for %s enrollment.',
+        'Approved %s (%s, %s) for %s enrollment.%s',
         $student['fullName'],
         $student['yearLevel'] !== '' ? $student['yearLevel'] : 'year unset',
         $student['studentType'] !== '' ? $student['studentType'] : 'Regular',
-        $term['label']
+        $term['label'],
+        $detailChanges ? ' Corrected: ' . implode('; ', $detailChanges) . '.' : ''
     ),
     $studentId
 );

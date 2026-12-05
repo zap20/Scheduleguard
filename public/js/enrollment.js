@@ -783,6 +783,111 @@
     }
   });
 
+  // ---------- Find a student ----------
+  const findInput = document.getElementById("find-q");
+  const findBody = document.getElementById("find-body");
+  const findWrap = document.getElementById("find-table-wrap");
+  const findHint = document.getElementById("find-hint");
+  const findAlert = document.getElementById("find-alert");
+  const findSuccess = document.getElementById("find-success");
+  let findRows = [];
+  let findTimer = null;
+  let findRequest = 0;
+
+  function findMessage(el, message) {
+    findAlert.classList.remove("show");
+    findSuccess.classList.remove("show");
+    if (!el) return;
+    el.textContent = message;
+    el.classList.add("show");
+  }
+
+  function findStatusHtml(st) {
+    const bits = [];
+    if (!st.cleared) bits.push('<span class="status-badge status-wrong">On hold</span>');
+    bits.push(
+      '<span class="status-badge ' + (st.approved ? "status-present" : "status-late") + '">' +
+        (st.approved ? "Approved" : "Not evaluated") + "</span>"
+    );
+    if (st.blockName) bits.push(escapeHtml(st.blockName));
+    else if (st.meetingCount) bits.push(st.meetingCount + " meeting" + (st.meetingCount === 1 ? "" : "s"));
+    return bits.join(" ");
+  }
+
+  function actionHtml(st, kind, label, reason) {
+    return (
+      '<button type="button" class="btn btn-secondary btn-small" style="width:auto" data-find-' + kind + '="' +
+      escapeHtml(st.uid) + '"' + (reason ? ' title="' + escapeHtml(reason) + '"' : "") + ">" +
+      label + "</button>"
+    );
+  }
+
+  function renderFindRows(rows, more) {
+    findRows = rows;
+    findWrap.hidden = rows.length === 0;
+    findHint.hidden = rows.length > 0 && !more;
+    findHint.textContent = !rows.length
+      ? "No student matches that name or number."
+      : more
+        ? "Showing the first " + rows.length + " matches. Type more to narrow the list."
+        : "";
+    findBody.innerHTML = rows
+      .map(function (st) {
+        // Say why an action is unavailable, once per distinct reason.
+        const reasons = [st.blockReason, st.subjectReason].filter(function (r, i, all) {
+          return r && all.indexOf(r) === i;
+        });
+        return (
+          "<tr><td><strong>" + escapeHtml(st.fullName) + "</strong></td>" +
+          "<td>" + escapeHtml(st.schoolId || "—") + "</td>" +
+          "<td>" + escapeHtml(st.yearLevel || "—") + " · " + escapeHtml(st.studentType || "—") + "</td>" +
+          "<td>" + findStatusHtml(st) + "</td>" +
+          "<td>" + actionHtml(st, "block", "Add block", st.blockReason) + " " +
+          actionHtml(st, "subject", "Add subject", st.subjectReason) +
+          (reasons.length ? '<div class="field-hint">' + escapeHtml(reasons.join(". ")) + "</div>" : "") +
+          "</td></tr>"
+        );
+      })
+      .join("");
+  }
+
+  async function runFind() {
+    const q = findInput.value.trim();
+    const mine = ++findRequest;
+    if (q.length < 2) {
+      findRows = [];
+      findBody.innerHTML = "";
+      findWrap.hidden = true;
+      findHint.hidden = false;
+      findHint.textContent = "Type at least 2 characters.";
+      return;
+    }
+    try {
+      const res = await Api.api("/students/enrollment-search.php?q=" + encodeURIComponent(q));
+      if (mine !== findRequest) return; // a newer keystroke already asked
+      renderFindRows((res.data && res.data.students) || [], !!(res.data && res.data.more));
+    } catch (err) {
+      if (mine !== findRequest) return;
+      findMessage(findAlert, err.message || "Search failed.");
+    }
+  }
+
+  findInput.addEventListener("input", function () {
+    findMessage(null);
+    clearTimeout(findTimer);
+    findTimer = setTimeout(runFind, 250);
+  });
+
+  findBody.addEventListener("click", function (event) {
+    const blockBtn = event.target.closest("[data-find-block]");
+    const subjectBtn = event.target.closest("[data-find-subject]");
+    const btn = blockBtn || subjectBtn;
+    if (!btn) return;
+    const uid = btn.getAttribute(blockBtn ? "data-find-block" : "data-find-subject");
+    window.location.href =
+      "blocking.html?studentId=" + encodeURIComponent(uid) + "&action=" + (blockBtn ? "block" : "subject");
+  });
+
   try {
     await reload();
   } catch (err) {

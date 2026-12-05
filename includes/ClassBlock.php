@@ -1077,6 +1077,117 @@ function classBlockStudentTypeOf(array $block): string
     return strcasecmp($blockStudentType, 'irregular') === 0 ? 'Irregular' : 'Regular';
 }
 
+function studentInOtherClassBlockThisTerm(
+    string $studentId,
+    int $academicYear,
+    string $semester,
+    string $exceptClassBlockId
+): bool {
+    $stmt = db()->prepare(
+        'SELECT COUNT(*) FROM classBlockMember m
+         INNER JOIN classBlock cb ON cb.uid = m.classBlockId
+         WHERE m.studentId = :studentId
+           AND cb.academicYear = :academicYear
+           AND cb.semester = :semester
+           AND m.classBlockId <> :exceptBlock
+           AND cb.name NOT LIKE :customPrefix'
+    );
+    $stmt->execute([
+        ':studentId' => $studentId,
+        ':academicYear' => $academicYear,
+        ':semester' => $semester,
+        ':exceptBlock' => $exceptClassBlockId,
+        // A student's own "Custom — …" block only holds their single subjects.
+        ':customPrefix' => 'Custom — %',
+    ]);
+
+    return (int) $stmt->fetchColumn() > 0;
+}
+
+/**
+ * Why a student's current subjects stop them joining a block: the same subject
+ * already taken elsewhere, or a meeting that overlaps in time. Null when clear.
+ * Meetings that already belong to this block are ignored.
+ */
+function classBlockClashForStudent(
+    string $classBlockId,
+    string $studentId,
+    int $academicYear,
+    string $semester
+): ?string {
+    $pdo = db();
+    $blockStmt = $pdo->prepare(
+        "SELECT s.uid, s.subjectId, s.day, s.startTime, s.endTime, sub.code
+         FROM schedule s
+         LEFT JOIN subject sub ON sub.uid = s.subjectId
+         WHERE s.classBlockId = :classBlockId
+           AND LOWER(s.status) = 'confirmed'
+           AND s.academicYear = :academicYear
+           AND s.semester = :semester"
+    );
+    $blockStmt->execute([
+        ':classBlockId' => $classBlockId,
+        ':academicYear' => $academicYear,
+        ':semester' => $semester,
+    ]);
+    $blockRows = $blockStmt->fetchAll();
+    if ($blockRows === []) {
+        return null;
+    }
+
+    $mineStmt = $pdo->prepare(
+        "SELECT s.uid, s.subjectId, s.day, s.startTime, s.endTime, sub.code,
+                COALESCE(cb.name, s.blockName) AS blockLabel
+         FROM enrollment e
+         INNER JOIN schedule s ON s.uid = e.scheduleId
+         LEFT JOIN subject sub ON sub.uid = s.subjectId
+         LEFT JOIN classBlock cb ON cb.uid = s.classBlockId
+         WHERE e.studentId = :studentId
+           AND LOWER(e.status) IN ('assigned', 'distributed')
+           AND s.academicYear = :academicYear
+           AND s.semester = :semester
+           AND (s.classBlockId IS NULL OR s.classBlockId <> :classBlockId)"
+    );
+    $mineStmt->execute([
+        ':studentId' => $studentId,
+        ':academicYear' => $academicYear,
+        ':semester' => $semester,
+        ':classBlockId' => $classBlockId,
+    ]);
+    $mine = $mineStmt->fetchAll();
+
+    foreach ($blockRows as $b) {
+        foreach ($mine as $m) {
+            $code = (string) ($b['code'] ?? 'A subject');
+            $from = trim((string) ($m['blockLabel'] ?? ''));
+            if ((string) $b['subjectId'] === (string) $m['subjectId']) {
+                return sprintf(
+                    "%s is already on this student's schedule%s. Remove it first, then add the block.",
+                    $code,
+                    $from !== '' ? ' from ' . $from : ''
+                );
+            }
+            if (strcasecmp((string) $b['day'], (string) $m['day']) === 0
+                && (string) $b['startTime'] < (string) $m['endTime']
+                && (string) $b['endTime'] > (string) $m['startTime']
+            ) {
+                return sprintf(
+                    "Time clash on %s: this block's %s (%s–%s) overlaps %s (%s–%s) already on the student's schedule.",
+                    (string) $b['day'],
+                    $code,
+                    substr((string) $b['startTime'], 0, 5),
+                    substr((string) $b['endTime'], 0, 5),
+                    (string) ($m['code'] ?? 'another subject'),
+                    substr((string) $m['startTime'], 0, 5),
+                    substr((string) $m['endTime'], 0, 5)
+                );
+            }
+        }
+    }
+
+    return null;
+}
+
 function studentAlreadyPlacedThisTerm(
     string $studentId,
     int $academicYear,
@@ -1144,13 +1255,13 @@ function fetchStudentsAvailableForClassBlock(string $classBlockId, string $depar
     $semester = (string) ($block['semester'] ?? '');
 
     $sql = 'SELECT u.uid, u.firstName, u.lastName, u.email, u.schoolId, u.departmentId,
-                   u.yearLevel, u.studentType, u.enrollmentEvalStatus
+                   u.yearLevel, u.studentType, ' . enrollmentEvalStatusSql('u') . ' AS enrollmentEvalStatus
             FROM userProfile u
             WHERE u.role = \'Student\'
               AND u.status = \'Active\'
               AND u.departmentId = :departmentId
               AND LOWER(TRIM(u.yearLevel)) = LOWER(:yearLevel)
-              AND COALESCE(NULLIF(u.enrollmentEvalStatus, \'\'), \'Pending\') = \'Approved\'
+              AND ' . enrollmentEvalStatusSql('u') . ' = \'Approved\'
               AND NOT EXISTS (
                     SELECT 1 FROM classBlockMember m
                     INNER JOIN classBlock cb ON cb.uid = m.classBlockId
@@ -1436,12 +1547,20 @@ function assignStudentToClassBlock(string $classBlockId, string $studentId, stri
             sprintf('Only %s students can join this block (student is %s).', $blockYear, $studentYear !== '' ? $studentYear : 'unset')
         );
     }
-    if (studentAlreadyPlacedThisTerm(
-        $studentId,
-        (int) ($block['academicYear'] ?? 0),
-        (string) ($block['semester'] ?? ''),
-        $classBlockId
-    )) {
+    $termYear = (int) ($block['academicYear'] ?? 0);
+    $termSemester = (string) ($block['semester'] ?? '');
+    $isIrregular = strcasecmp(trim((string) ($student['studentType'] ?? '')), 'Irregular') === 0;
+    if ($isIrregular) {
+        // Irregular students may join one regular block on top of single subjects
+        // they already take, as long as nothing clashes or repeats.
+        if (studentInOtherClassBlockThisTerm($studentId, $termYear, $termSemester, $classBlockId)) {
+            throw new InvalidArgumentException('This student is already in another class block this term.');
+        }
+        $clash = classBlockClashForStudent($classBlockId, $studentId, $termYear, $termSemester);
+        if ($clash !== null) {
+            throw new InvalidArgumentException($clash);
+        }
+    } elseif (studentAlreadyPlacedThisTerm($studentId, $termYear, $termSemester, $classBlockId)) {
         throw new InvalidArgumentException(
             'This student already has a class block or schedule for this term.'
         );

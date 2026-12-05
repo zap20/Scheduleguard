@@ -643,6 +643,8 @@ function validateScheduleInput(array $input): array
         );
     }
 
+    assertScheduleWithinSubjectWindow($subject, $startTime, $endTime);
+
     if (subjectRequiresRoom($subject)) {
         if ($roomId === '') {
             throw new InvalidArgumentException('Missing required fields: roomId.');
@@ -711,6 +713,30 @@ function assertFacultyExists(string $facultyId): void
     }
     if (($row['status'] ?? '') !== 'Active') {
         throw new InvalidArgumentException('Faculty user is not active.');
+    }
+}
+
+/**
+ * A subject with an allowed time range (e.g. PE 7:00 AM – 6:00 PM) cannot be scheduled outside it.
+ *
+ * @param array<string,mixed> $subject
+ */
+function assertScheduleWithinSubjectWindow(array $subject, string $startTime, string $endTime): void
+{
+    $window = subjectTimeWindowMinutes($subject);
+    if ($window === null) {
+        return;
+    }
+    $toMin = static function (string $t): int {
+        $p = explode(':', $t);
+        return ((int) ($p[0] ?? 0)) * 60 + ((int) ($p[1] ?? 0));
+    };
+    if ($toMin($startTime) < $window['start'] || $toMin($endTime) > $window['end']) {
+        throw new InvalidArgumentException(sprintf(
+            '%s can only be scheduled between %s.',
+            (string) ($subject['code'] ?? 'This subject'),
+            subjectTimeWindowLabel($subject)
+        ));
     }
 }
 

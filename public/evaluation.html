@@ -10,7 +10,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=hdr-1" />
+    <link rel="stylesheet" href="css/app.css?v=hdr-6" />
     <script src="js/theme-boot.js"></script>
     <link rel="stylesheet" href="css/schedule-grid.css?v=tt-8" />
   </head>
@@ -96,12 +96,47 @@
     </div>
 
     <div id="eval-modal" class="modal" hidden>
-      <div class="modal-card" role="dialog" aria-labelledby="eval-title" style="width: min(440px, 100%)">
+      <div class="modal-card" role="dialog" aria-labelledby="eval-title" style="width: min(560px, 100%)">
         <h3 id="eval-title">Approve student</h3>
         <p id="eval-student-summary" class="panel-sub"></p>
-        <dl class="command-parse-details" id="eval-details" style="margin: 0.75rem 0"></dl>
         <form id="eval-form" class="stack-form">
           <input type="hidden" id="eval-student-id" value="" />
+          <fieldset class="eval-details">
+            <legend>Student details</legend>
+            <div class="eval-details__grid">
+              <label>First name
+                <input type="text" id="eval-firstName" maxlength="100" required autocomplete="off" />
+              </label>
+              <label>Last name
+                <input type="text" id="eval-lastName" maxlength="100" required autocomplete="off" />
+              </label>
+              <label>School ID
+                <input type="text" id="eval-schoolId" maxlength="20" required autocomplete="off" placeholder="2026-S0007" />
+              </label>
+              <label>Year level
+                <select id="eval-yearLevel" required>
+                  <option value="1st Year">1st Year</option>
+                  <option value="2nd Year">2nd Year</option>
+                  <option value="3rd Year">3rd Year</option>
+                  <option value="4th Year">4th Year</option>
+                </select>
+              </label>
+            </div>
+            <p class="field-hint" id="eval-email"></p>
+          </fieldset>
+          <fieldset class="eval-type">
+            <legend>Student type this semester</legend>
+            <div class="eval-type__options">
+              <label class="eval-type__option">
+                <input type="radio" name="eval-type" value="Regular" checked />
+                <span><strong>Regular</strong><small>Follows one class block's full schedule</small></span>
+              </label>
+              <label class="eval-type__option">
+                <input type="radio" name="eval-type" value="Irregular" />
+                <span><strong>Irregular</strong><small>Takes single subjects from any block</small></span>
+              </label>
+            </div>
+          </fieldset>
           <label>
             Notes <span class="cell-muted">(optional)</span>
             <textarea
@@ -122,6 +157,6 @@
     <script src="js/api.js"></script>
     <script src="js/shell.js?v=hdr-2"></script>
     <script src="js/attendance-common.js"></script>
-    <script src="js/evaluation.js?v=eval-has-sched-1"></script>
+    <script src="js/evaluation.js?v=eval-details-1"></script>
   </body>
 </html>

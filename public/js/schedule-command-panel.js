@@ -254,17 +254,15 @@
       }
       if (!isSubjectCommand(parsed)) {
         const split = parsed.splitByMajor && parsed.curriculumGroupMeta && parsed.curriculumGroupMeta.length > 1;
-        const perTrack = parsed.blockCount != null ? parsed.blockCount : 1;
-        const total = parsed.totalBlockCount != null
-          ? parsed.totalBlockCount
-          : (split ? perTrack * parsed.curriculumGroupMeta.length : perTrack);
+        const total = parsed.blockCount != null ? parsed.blockCount : 1;
         const blockLabel = split
-          ? parsed.curriculumGroupMeta
+          ? total + " (" +
+            parsed.curriculumGroupMeta
               .map(function (g) {
-                return String(perTrack) + " " + (g.majorName || g.prefix || "track");
+                return String(g.blockCount) + " " + (g.majorName || g.prefix || "track");
               })
               .join(" + ") +
-            " (" + total + " total)"
+            ")"
           : String(total);
         html +=
           "<div><dt>Blocks</dt><dd>" +

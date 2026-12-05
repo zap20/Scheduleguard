@@ -16,12 +16,31 @@ require_once __DIR__ . '/ClassBlock.php';
 const STUDENT_TYPE_REGULAR = 'regular';
 const STUDENT_TYPE_IRREGULAR = 'irregular';
 
-/** Max class-section blocks per command, per program track. */
-const SCHEDULE_COMMAND_MAX_BLOCKS_PER_TRACK = 24;
+/** Max class-section blocks per command, across all program tracks. */
+const SCHEDULE_COMMAND_MAX_BLOCKS = 48;
 
 function clampScheduleCommandBlockCount(int $count): int
 {
-    return max(1, min(SCHEDULE_COMMAND_MAX_BLOCKS_PER_TRACK, $count));
+    return max(1, min(SCHEDULE_COMMAND_MAX_BLOCKS, $count));
+}
+
+/**
+ * The block count in a command is the total. Share it across program tracks
+ * (e.g. 10 over BSIT and BSIT-BA = 5 + 5; an odd one goes to the first track).
+ *
+ * @return list<int>
+ */
+function splitScheduleCommandBlocks(int $total, int $trackCount): array
+{
+    $trackCount = max(1, $trackCount);
+    $base = intdiv($total, $trackCount);
+    $extra = $total % $trackCount;
+    $out = [];
+    for ($i = 0; $i < $trackCount; $i++) {
+        $out[] = $base + ($i < $extra ? 1 : 0);
+    }
+
+    return $out;
 }
 
 /**
@@ -527,27 +546,14 @@ function parseCurriculumMajorFromCommand(string $lower): ?string
 }
 
 /**
- * 3rd/4th year keep BSIT and BSIT-BA on separate commands (different subject lists).
- */
-function scheduleCommandYearRequiresSingleMajor(string $yearLevel): bool
-{
-    return $yearLevel === '3rd Year' || $yearLevel === '4th Year';
-}
-
-/**
- * Named major wins. Unnamed 3rd/4th year defaults to BSIT (BA is not included).
+ * Named major wins. A command that names no major means the base program, BSIT
+ * (BSIT-BA is only scheduled when asked for), at every year level.
  */
 function resolveScheduleCommandMajor(string $yearLevel, ?string $namedMajor): ?string
 {
     $named = trim((string) $namedMajor);
-    if ($named !== '') {
-        return $named;
-    }
-    if (scheduleCommandYearRequiresSingleMajor($yearLevel)) {
-        return 'BSIT';
-    }
 
-    return null;
+    return $named !== '' ? $named : 'BSIT';
 }
 
 function parseCurriculumSemesterFromCommand(string $lower): ?string
@@ -958,20 +964,27 @@ function applyScheduleCommandSemesterDefault(array $parsed, ?string $semesterOve
     if ($parsed['ready']) {
         $groups = buildScheduleCommandCurriculumGroups($parsed, ['subjects' => []]);
     }
+    $split = splitScheduleCommandBlocks($blockCount, count($groups));
     $parsed['curriculumGroupMeta'] = array_map(
-        static function (array $group): array {
+        static function (array $group, int $blocks): array {
             return [
+                'blockCount' => $blocks,
                 'majorName' => (string) ($group['majorName'] ?? ''),
                 'prefix' => (string) ($group['prefix'] ?? ''),
                 'subjectCount' => count($group['subjects'] ?? []),
                 'curriculumIds' => array_values($group['curriculumIds'] ?? []),
             ];
         },
-        $groups
+        $groups,
+        $groups === [] ? [] : $split
     );
-    $parsed['splitByMajor'] = count($groups) > 1;
-    $parsed['blocksPerTrack'] = $blockCount;
-    $parsed['totalBlockCount'] = $blockCount * max(1, count($groups));
+    // Tracks that receive no block (e.g. "1 block" with two majors) are not listed.
+    $parsed['curriculumGroupMeta'] = array_values(array_filter(
+        $parsed['curriculumGroupMeta'],
+        static fn (array $meta): bool => $meta['blockCount'] > 0
+    ));
+    $parsed['splitByMajor'] = count($parsed['curriculumGroupMeta']) > 1;
+    $parsed['totalBlockCount'] = $blockCount;
 
     $parts = [
         $parsed['yearLevel'] ?? '(year level?)',
@@ -1035,6 +1048,11 @@ function attachScheduleCommandCurricula(array $parsed): array
         $year > 0 ? $year : null,
         $major !== null && $major !== '' ? $major : null
     );
+    // Departments without a BSIT track keep all of their curricula.
+    if ($curricula === [] && $namedMajor === '') {
+        $curricula = fetchCurriculaForScheduleCommand($departmentId, $year > 0 ? $year : null, null);
+        unset($parsed['curriculumMajor'], $parsed['curriculumMajorDefaulted']);
+    }
     $parsed['curricula'] = $curricula;
     $parsed['curriculumIds'] = array_values(array_map(
         static fn (array $c): string => (string) ($c['uid'] ?? ''),
@@ -1104,7 +1122,7 @@ function buildScheduleCommandCurriculumGroups(array $parsed, array $baseInput): 
         return [];
     }
 
-    if (scheduleCommandYearRequiresSingleMajor($yearLevel) && count($sets) > 1) {
+    if (count($sets) > 1) {
         $wanted = resolveScheduleCommandMajor(
             $yearLevel,
             isset($parsed['curriculumMajor']) ? (string) $parsed['curriculumMajor'] : null
@@ -1190,25 +1208,27 @@ function subjectCodeSet(array $subjects): array
 /**
  * @param list<array<string,mixed>> $groups
  */
-function scheduleCommandBlocksPhrase(int $perTrack, array $groups): string
+function scheduleCommandBlocksPhrase(int $total, array $groups): string
 {
-    $unit = $perTrack === 1 ? 'block' : 'blocks';
+    $unit = $total === 1 ? 'block' : 'blocks';
     if (count($groups) <= 1) {
-        return $perTrack . ' ' . $unit;
+        return $total . ' ' . $unit;
     }
 
+    $split = splitScheduleCommandBlocks($total, count($groups));
     $bits = [];
-    foreach ($groups as $group) {
+    foreach (array_values($groups) as $i => $group) {
+        if ($split[$i] === 0) {
+            continue;
+        }
         $name = trim((string) ($group['majorName'] ?? ''));
         if ($name === '') {
             $name = trim((string) ($group['prefix'] ?? 'track'));
         }
-        $bits[] = $perTrack . ' ' . $name;
+        $bits[] = $split[$i] . ' ' . $name;
     }
 
-    $total = $perTrack * count($groups);
-
-    return implode(' + ', $bits) . ' ' . $unit . ' (' . $total . ' total)';
+    return $total . ' ' . $unit . ' (' . implode(' + ', $bits) . ')';
 }
 
 function classBlockPrefixForMajor(string $majorName, string $yearLevel): string
@@ -1552,7 +1572,7 @@ function assertGeneratedAssignmentsHaveFreeRooms(
 
 function generateScheduleCommandPlans(array $baseInput, array $parsed, int $planCount = 3): array
 {
-    $blocksPerTrack = clampScheduleCommandBlockCount((int) ($parsed['blockCount'] ?? 1));
+    $totalBlocks = clampScheduleCommandBlockCount((int) ($parsed['blockCount'] ?? 1));
     $isSubject = ($parsed['commandKind'] ?? '') === 'subject';
     $groups = $isSubject
         ? [[
@@ -1569,7 +1589,9 @@ function generateScheduleCommandPlans(array $baseInput, array $parsed, int $plan
     if ($groups === []) {
         return [];
     }
-    $expectedBlocks = $blocksPerTrack * count($groups);
+    $blockSplit = splitScheduleCommandBlocks($totalBlocks, count($groups));
+    $usedTracks = count(array_filter($blockSplit));
+    $expectedBlocks = $totalBlocks;
     $days = null;
     if (!empty($parsed['days']) && is_array($parsed['days'])) {
         $days = array_values(array_filter(
@@ -1621,7 +1643,7 @@ function generateScheduleCommandPlans(array $baseInput, array $parsed, int $plan
                 $prefix
             );
 
-            for ($b = 0; $b < $blocksPerTrack; $b++) {
+            for ($b = 0; $b < $blockSplit[$groupIndex]; $b++) {
                 $input = $baseInput;
                 $input['subjects'] = array_values($group['subjects']);
                 $input['optionCount'] = 1;
@@ -1679,8 +1701,7 @@ function generateScheduleCommandPlans(array $baseInput, array $parsed, int $plan
             'score' => round($avg, 4),
             'facultyPackScore' => round($packScore, 4),
             'blockCount' => $expectedBlocks,
-            'blocksPerTrack' => $blocksPerTrack,
-            'splitByMajor' => count($groups) > 1,
+            'splitByMajor' => $usedTracks > 1,
             'dayCount' => $dayCount,
             'days' => $days,
             'daysLabel' => formatScheduleCommandDaysLabel($days, $dayCount),

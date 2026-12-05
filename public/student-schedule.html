@@ -10,9 +10,17 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=hdr-1" />
+    <link rel="stylesheet" href="css/app.css?v=hdr-6" />
     <script src="js/theme-boot.js"></script>
     <link rel="stylesheet" href="css/schedule-grid.css?v=tt-8" />
+    <style>
+      #block-chip { background: rgba(3, 105, 161, 0.12); color: #075985; }
+      .status-chip { background: rgba(22, 101, 52, 0.12); color: #166534; }
+      .status-chip--irregular { background: rgba(217, 119, 6, 0.14); color: #92400e; }
+      html[data-theme="dark"] #block-chip { color: #7dd3fc; }
+      html[data-theme="dark"] .status-chip { color: #86efac; }
+      html[data-theme="dark"] .status-chip--irregular { color: #fcd34d; }
+    </style>
   </head>
   <body>
     <div class="app-shell">
@@ -36,7 +44,12 @@
             </p>
           </div>
           <span class="term-chip" id="term-chip">…</span>
+          <span class="term-chip" id="block-chip" hidden></span>
+          <span class="term-chip status-chip" id="status-chip" hidden></span>
           <div class="count-chip"><span id="result-count">0</span> subjects</div>
+          <button id="schedule-download" class="btn btn-secondary" type="button" disabled>
+            Download
+          </button>
         </div>
         <div id="schedule-alert" class="alert alert-error" role="alert"></div>
         <div id="schedule-grid"></div>
@@ -75,6 +88,6 @@
     <script src="js/shell.js?v=hdr-2"></script>
     <script src="js/attendance-common.js"></script>
     <script src="js/schedule-grid.js?v=meet-5"></script>
-    <script src="js/student-schedule.js"></script>
+    <script src="js/student-schedule.js?v=dl-6"></script>
   </body>
 </html>

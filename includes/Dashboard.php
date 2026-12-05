@@ -401,7 +401,7 @@ function buildProgramHeadDashboard(string $userId): array
         'SELECT
             COALESCE(u.yearLevel, \'\') AS yearLevel,
             COALESCE(NULLIF(u.studentType, \'\'), \'Regular\') AS studentType,
-            COALESCE(NULLIF(u.enrollmentEvalStatus, \'\'), \'Pending\') AS evalStatus,
+            ' . enrollmentEvalStatusSql('u') . ' AS evalStatus,
             CASE WHEN EXISTS (
                 SELECT 1 FROM block b
                 WHERE b.studentId = u.uid AND LOWER(b.status) = \'active\'
@@ -644,21 +644,10 @@ function buildProgramHeadDashboard(string $userId): array
             'href' => 'evaluation.html',
         ]);
     }
-    if ($totals['blocked'] > 0) {
-        array_unshift($suggestions, [
-            'tone' => 'warn',
-            'text' => sprintf(
-                '%d student%s have an active blocking hold and cannot be evaluated or enrolled until cleared.',
-                $totals['blocked'],
-                $totals['blocked'] === 1 ? '' : 's'
-            ),
-            'href' => 'blocking.html',
-        ]);
-    }
     if ($suggestions === []) {
         $suggestions[] = [
             'tone' => 'ok',
-            'text' => 'No new class blocks are needed right now. Evaluation, blocking, and block capacity look on track for this term.',
+            'text' => 'No new class blocks are needed right now. Evaluation and block capacity look on track for this term.',
             'href' => 'enrollment.html',
         ];
     }
