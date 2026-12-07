@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="favicon.svg?v=sg-a" type="image/svg+xml" />
+    <title>Staff sign-in — ScheduleGuard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="css/app.css?v=logo-2" />
+    <link rel="stylesheet" href="css/signin.css?v=si-1" />
+    <script src="js/theme-boot.js"></script>
+  </head>
+  <body class="signin-page" data-portal="staff">
+    <div class="signin">
+      <header class="signin-top">
+        <a class="signin-brand" href="index.html">
+          <img src="img/scheduleguard-logo.svg" alt="" width="42" height="42" />ScheduleGuard
+        </a>
+        <div class="signin-actions">
+          <img class="signin-school" src="img/seait-logo.png" alt="South East Asian Institute of Technology" width="76" height="71" />
+          <img class="signin-school" src="img/cict-logo.png" alt="College of Information and Communications Technology" width="70" height="61" />
+          <a class="signin-btn" href="index.html">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8" /><path d="M5 10v10h14V10" /></svg>Home
+          </a>
+          <button id="theme-toggle" class="signin-btn signin-btn--icon" type="button" aria-label="Switch theme">
+            <svg class="signin-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" /></svg>
+            <svg class="signin-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="signin-main">
+        <div class="signin-card">
+          <section class="signin-info">
+            <p class="signin-eyebrow">Secure staff access</p>
+            <h1>Plan the term, without the clashes</h1>
+            <span class="signin-term" data-term></span>
+            <p class="signin-lead">For the Dean, Program Heads, Faculty, HR and Checkers. Build class blocks, generate schedules and enroll students.</p>
+            <ul class="signin-features">
+              <li>
+                <span class="signin-tile signin-tile--amber" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M3 9h18M8 2v4M16 2v4" /></svg></span>
+                <div><strong>Clash-free schedules</strong><span>Generate blocks that respect rooms, faculty and subject hours.</span></div>
+              </li>
+              <li>
+                <span class="signin-tile signin-tile--amber" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8" /></svg></span>
+                <div><strong>Enrollment and evaluation</strong><span>Evaluate students and place them in a block or single subjects.</span></div>
+              </li>
+              <li>
+                <span class="signin-tile signin-tile--amber" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6l8-3z" /><path d="M9 12l2 2 4-4" /></svg></span>
+                <div><strong>Role-based access</strong><span>Each account sees only what its role allows.</span></div>
+              </li>
+            </ul>
+          </section>
+
+          <section class="signin-formcol" aria-labelledby="signin-title">
+            <div>
+              <p class="signin-eyebrow">Welcome back</p>
+              <h2 id="signin-title">Staff sign-in</h2>
+            </div>
+
+            <div id="login-alert" class="alert alert-error" role="alert"></div>
+
+            <form id="login-form" class="signin-form" novalidate>
+              <div>
+                <label for="email">Work email</label>
+                <div class="signin-field">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M22 6l-10 7L2 6" /></svg>
+                  <input id="email" name="email" type="email" autocomplete="username" required placeholder="you@campus.edu" />
+                </div>
+              </div>
+              <div>
+                <label for="password">Password</label>
+                <div class="signin-field">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 018 0v4" /></svg>
+                  <input id="password" name="password" type="password" autocomplete="current-password" required placeholder="Enter your password" />
+                  <button id="password-toggle" class="signin-reveal" type="button" aria-label="Show password">Show</button>
+                </div>
+              </div>
+              <button id="login-submit" class="signin-submit" type="submit">
+                <span data-label>Continue</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+              </button>
+            </form>
+
+            <p class="signin-foot">Accounts are created by the Dean or your Program Head. Student? <a href="login-student.html">Sign in as student</a></p>
+
+            <!-- Seeded test accounts. Remove this block before going live. -->
+            <div class="signin-demo">
+              <label for="demo-account">Testing? Fill in a demo account</label>
+              <select id="demo-account" data-password="Password123!" autocomplete="off">
+                <option value="">Choose an account</option>
+                <option value="cict.dean@scheduleguard.test">CICT Dean</option>
+                <option value="cict.programhead@scheduleguard.test">CICT Program Head</option>
+                <option value="cict.faculty01@scheduleguard.test">CICT Faculty</option>
+                <option value="gened.dean@scheduleguard.test">GenEd Dean</option>
+                <option value="gened.programhead@scheduleguard.test">GenEd Program Head</option>
+                <option value="gened.faculty01@scheduleguard.test">GenEd Faculty</option>
+                <option value="checker@scheduleguard.test">Checker</option>
+              </select>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script src="js/auth.js?v=si-1"></script>
+  </body>
+</html>

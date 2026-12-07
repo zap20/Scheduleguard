@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="ScheduleGuard">
+  <defs>
+    <linearGradient id="sgB" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f8a8a"/>
+      <stop offset="1" stop-color="#084f4f"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 3 56 11v19c0 15-10 26-24 31C18 56 8 45 8 30V11z" fill="url(#sgB)"/>
+  <circle cx="32" cy="31" r="15" fill="#ffffff"/>
+  <circle cx="32" cy="31" r="15" fill="none" stroke="#fbbf24" stroke-width="3"/>
+  <rect x="30.75" y="18.5" width="2.5" height="4" rx="1.25" fill="#fbbf24"/>
+  <rect x="30.75" y="39.5" width="2.5" height="4" rx="1.25" fill="#fbbf24"/>
+  <rect x="19.5" y="29.75" width="4" height="2.5" rx="1.25" fill="#fbbf24"/>
+  <rect x="40.5" y="29.75" width="4" height="2.5" rx="1.25" fill="#fbbf24"/>
+  <path d="M26 31.5l4.5 4.5L39 26" fill="none" stroke="#0b6e6e" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

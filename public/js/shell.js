@@ -134,7 +134,7 @@
     drawer.setAttribute("aria-label", "Modules");
     drawer.innerHTML =
       '<div class="drawer-head">' +
-      '<img class="brand-logo brand-logo--seait" src="img/seait-logo.png" alt="SEAIT" width="96" height="96" />' +
+      '<img class="brand-logo brand-logo--sg" src="img/scheduleguard-logo.svg" alt="" width="64" height="64" />' +
       '<div class="drawer-title"><span class="drawer-brand">ScheduleGuard</span><span class="drawer-school">SEAIT</span></div>' +
       '<button type="button" class="drawer-icon-btn drawer-menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="drawer-nav">' +
       icon("menu") +
@@ -284,6 +284,16 @@
         logo.width = 96;
         logo.height = 96;
         actions.insertBefore(logo, actions.firstChild);
+      }
+
+      if (!actions.querySelector(".brand-logo--seait")) {
+        const seait = document.createElement("img");
+        seait.className = "brand-logo brand-logo--seait";
+        seait.src = "img/seait-logo.png";
+        seait.alt = "SEAIT";
+        seait.width = 76;
+        seait.height = 71;
+        actions.insertBefore(seait, actions.querySelector(".brand-logo--cict"));
       }
 
       if (!actions.querySelector(".theme-toggle")) {

@@ -1654,9 +1654,9 @@ html[data-theme="dark"] .app-drawer {
   padding: 1.25rem 1.25rem 1rem;
 }
 
-.drawer-head .brand-logo--seait {
-  width: 48px;
-  height: auto;
+.drawer-head .brand-logo--sg {
+  width: 46px;
+  height: 46px;
 }
 
 .drawer-title {
@@ -1713,7 +1713,8 @@ html[data-theme="dark"] .app-drawer {
   background: transparent;
 }
 
-.topbar-actions .brand-logo--cict {
+.topbar-actions .brand-logo--cict,
+.topbar-actions .brand-logo--seait {
   width: 52px;
   height: auto;
 }
@@ -1989,8 +1990,9 @@ html[data-theme="dark"] .app-drawer {
     padding: 0.5rem 0.75rem;
   }
 
-  .drawer-head .brand-logo--seait {
+  .drawer-head .brand-logo--sg {
     width: 40px;
+    height: 40px;
   }
 
   .drawer-menu-btn {
@@ -2998,3 +3000,16 @@ html[data-theme="dark"] .fac-switch:checked { background: #14a39a; }
   white-space: nowrap;
 }
 html[data-theme="dark"] .tw-chip { color: #fcd34d; }
+
+/* ScheduleGuard logo mark */
+.brand--with-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.brand-mark {
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: none;
+}

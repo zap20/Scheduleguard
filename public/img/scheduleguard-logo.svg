@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="ScheduleGuard">
+  <defs>
+    <linearGradient id="sgA" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f8a8a"/>
+      <stop offset="1" stop-color="#084f4f"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 3 56 11v19c0 15-10 26-24 31C18 56 8 45 8 30V11z" fill="url(#sgA)"/>
+  <rect x="17" y="19" width="30" height="27" rx="5" fill="#ffffff"/>
+  <path d="M17 24a5 5 0 0 1 5-5h20a5 5 0 0 1 5 5v4H17z" fill="#fbbf24"/>
+  <rect x="23" y="15" width="3.5" height="8" rx="1.75" fill="#ffffff"/>
+  <rect x="37.5" y="15" width="3.5" height="8" rx="1.75" fill="#ffffff"/>
+  <path d="M25 37l5 5 9-10" fill="none" stroke="#0b6e6e" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
