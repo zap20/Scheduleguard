@@ -3013,3 +3013,125 @@ html[data-theme="dark"] .tw-chip { color: #fcd34d; }
   height: 2.75rem;
   flex: none;
 }
+
+/* Block subjects: blocks with no timetable (opened from the dashboard) */
+.nt-panel {
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+.nt-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.nt-titles {
+  flex: 1;
+  min-width: 220px;
+}
+
+.nt-titles h2 {
+  margin: 0;
+}
+
+.nt-titles .panel-sub {
+  margin: 0.25rem 0 0;
+}
+
+.nt-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.nt-icon svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nt-close {
+  width: auto;
+  margin: 0;
+}
+
+.nt-list {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nt-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.nt-name {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.nt-meta {
+  flex: 1;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.nt-badge {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.nt-explain {
+  margin: 1rem 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.nt-explain > div {
+  padding: 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--brand) 6%, var(--surface));
+}
+
+.nt-explain dt {
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 4px;
+}
+
+.nt-explain dd {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.nt-explain[hidden],
+.nt-list[hidden] {
+  display: none;
+}

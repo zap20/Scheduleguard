@@ -754,6 +754,40 @@
     }
   }
 
+  // Dashboard "Open" on "… class block with no timetable yet" links here with
+  // ?noTimetable=<year level>: list those blocks and say what it means.
+  const noTimetableYear = new URLSearchParams(window.location.search).get("noTimetable");
+  if (noTimetableYear && !embedded) openYear = noTimetableYear;
+
+  function renderNoTimetable() {
+    const panel = byId("no-timetable");
+    if (!panel || !noTimetableYear || embedded) return;
+    const missing = blocksCache.filter(function (block) {
+      return (block.yearLevel || "") === noTimetableYear &&
+        Number(block.scheduleCount || 0) === 0 &&
+        String(block.name || "").indexOf("Custom — ") !== 0;
+    });
+    byId("nt-title").textContent = missing.length
+      ? noTimetableYear + ": " + missing.length + " class block" + (missing.length === 1 ? "" : "s") + " with no timetable"
+      : "Every " + noTimetableYear + " class block has a timetable";
+    byId("nt-sub").textContent = missing.length
+      ? termLabel + " · these blocks have no scheduled classes yet."
+      : termLabel + " · nothing to do here. The dashboard warning will clear when you reload it.";
+    byId("nt-list").innerHTML = missing.map(function (block) {
+      const students = Number(block.populationCount || 0);
+      return (
+        '<li class="nt-item">' +
+        '<span class="nt-name">' + escapeHtml(block.name || "Block") + "</span>" +
+        '<span class="nt-meta">' + escapeHtml((block.studentType || "Regular") + " · " + students + " student" + (students === 1 ? "" : "s")) + "</span>" +
+        '<span class="nt-badge">No timetable</span>' +
+        "</li>"
+      );
+    }).join("");
+    byId("nt-list").hidden = !missing.length;
+    panel.querySelector(".nt-explain").hidden = !missing.length;
+    panel.hidden = false;
+  }
+
   async function loadBlockSubjects() {
     hideError();
     try {
@@ -762,6 +796,7 @@
       termLabel = (term && (term.label || term.semester)) || "Current term";
       termLabelEl.textContent = termLabel;
       renderBlocks((res.data && res.data.blocks) || []);
+      renderNoTimetable();
     } catch (err) {
       showError(err.message || "Unable to load block subjects.");
       renderBlocks([]);

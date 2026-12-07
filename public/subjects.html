@@ -11,7 +11,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=logo-2" />
+    <link rel="stylesheet" href="css/app.css?v=nt-2" />
     <script src="js/theme-boot.js"></script>
     <link rel="stylesheet" href="css/schedule-grid.css?v=tt-8" />
   </head>
@@ -29,6 +29,35 @@
           <button id="logout-btn" class="btn btn-secondary" type="button">Sign out</button>
         </div>
       </header>
+
+      <!-- Opened from the dashboard warning "… class block with no timetable yet". -->
+      <section id="no-timetable" class="panel nt-panel" hidden aria-labelledby="nt-title">
+        <div class="nt-head">
+          <span class="nt-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M3 9h18M8 2v4M16 2v4M12 13v3M12 18.5v.01" /></svg>
+          </span>
+          <div class="nt-titles">
+            <h2 id="nt-title">Class blocks with no timetable</h2>
+            <p id="nt-sub" class="panel-sub"></p>
+          </div>
+          <a class="btn btn-secondary nt-close" href="subjects.html">Close</a>
+        </div>
+        <ul id="nt-list" class="nt-list"></ul>
+        <dl class="nt-explain">
+          <div>
+            <dt>What it means</dt>
+            <dd>A timetable is the block’s weekly classes: which day, what time, which room and which instructor for each subject. These blocks exist, but no classes have been scheduled for them yet.</dd>
+          </div>
+          <div>
+            <dt>Why it matters</dt>
+            <dd>Students placed in these blocks have no classes to show on their schedule, so their enrollment can’t be completed. The block also won’t appear in the list below, which only shows scheduled subjects.</dd>
+          </div>
+          <div>
+            <dt>What to do</dt>
+            <dd>Only the Dean can generate schedules. Ask the Dean to open Class blocks and generate the schedule for each block listed here. This warning clears on its own once they have one.</dd>
+          </div>
+        </dl>
+      </section>
 
       <section class="panel">
         <div class="panel-head">
@@ -137,6 +166,6 @@
     <script src="js/shell.js?v=logo-2"></script>
     <script src="js/attendance-common.js"></script>
     <script src="js/schedule-grid.js?v=block-cap-1"></script>
-    <script src="js/subjects-catalog.js?v=bs-3"></script>
+    <script src="js/subjects-catalog.js?v=nt-1"></script>
   </body>
 </html>

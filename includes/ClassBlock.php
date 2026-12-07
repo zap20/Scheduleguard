@@ -292,6 +292,16 @@ function fetchClassBlockById(string $classBlockId): ?array
 /**
  * @return list<array<string,mixed>>
  */
+/**
+ * A student's own "Custom — …" block. It only groups an irregular student's
+ * single subjects, which meet in other blocks, so it never has a timetable of
+ * its own and is not a real section.
+ */
+function isStudentCustomClassBlock(array $block): bool
+{
+    return str_starts_with((string) ($block['name'] ?? ''), 'Custom — ');
+}
+
 function fetchClassBlocks(
     ?string $departmentId = null,
     ?string $yearLevel = null,

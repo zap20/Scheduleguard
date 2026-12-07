@@ -523,7 +523,14 @@ function buildProgramHeadDashboard(string $userId): array
         'population' => 0,
     ];
     $blocksWithoutSchedule = [];
+    $noTimetableNames = [];
     $overCapacityBlocks = [];
+
+    // A student's own "Custom — …" block is not a section: leave it out of every count.
+    $blocks = array_values(array_filter(
+        $blocks,
+        static fn(array $block): bool => !isStudentCustomClassBlock($block)
+    ));
 
     foreach ($blocks as $block) {
         $yearLevel = (string) ($block['yearLevel'] ?? '');
@@ -545,6 +552,7 @@ function buildProgramHeadDashboard(string $userId): array
         } else {
             $blockStats['withoutSchedule']++;
             $byYear[$yearLevel]['blocksWithoutSchedule']++;
+            $noTimetableNames[$yearLevel][] = (string) ($block['name'] ?? 'Block');
             if (count($blocksWithoutSchedule) < 8) {
                 $blocksWithoutSchedule[] = [
                     'name' => (string) ($block['name'] ?? 'Block'),
@@ -607,15 +615,19 @@ function buildProgramHeadDashboard(string $userId): array
             ];
         }
         if ((int) $bucket['blocksWithoutSchedule'] > 0) {
+            $names = $noTimetableNames[$yearLevel] ?? [];
+            $count = (int) $bucket['blocksWithoutSchedule'];
             $suggestions[] = [
                 'tone' => 'warn',
                 'text' => sprintf(
-                    '%s has %d class block%s with no timetable yet. Students cannot be fully enrolled until a schedule is generated.',
+                    '%s has %d class block%s with no timetable yet%s. Students cannot be fully enrolled until the Dean generates %s schedule.',
                     $yearLevel,
-                    (int) $bucket['blocksWithoutSchedule'],
-                    (int) $bucket['blocksWithoutSchedule'] === 1 ? '' : 's'
+                    $count,
+                    $count === 1 ? '' : 's',
+                    $names ? ' (' . implode(', ', array_slice($names, 0, 3)) . (count($names) > 3 ? ', …' : '') . ')' : '',
+                    $count === 1 ? 'its' : 'their'
                 ),
-                'href' => 'subjects.html',
+                'href' => 'subjects.html?noTimetable=' . rawurlencode((string) $yearLevel),
             ];
         }
         if ((int) $bucket['irregularReady'] > 0) {
