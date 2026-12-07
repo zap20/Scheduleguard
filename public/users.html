@@ -11,7 +11,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=nt-2" />
+    <link rel="stylesheet" href="css/app.css?v=fsh-1" />
     <link rel="stylesheet" href="css/dean.css?v=dean-16" />
     <script src="js/theme-boot.js"></script>
   </head>
@@ -27,71 +27,40 @@
         </div>
       </header>
 
+      <!-- Everyone except students, one card per department. -->
       <section class="panel">
         <div class="panel-head">
           <div>
-            <h2>Users</h2>
+            <h2>Users by department</h2>
             <p class="panel-sub">
-              Create and edit accounts, change roles (effective on the user’s next request),
-              and soft-deactivate without deleting history.
+              Deans, Program Heads, faculty and other staff in each department. Pick a department,
+              or search by name, email or ID across all of them.
             </p>
           </div>
           <div class="panel-head-actions">
-            <div class="count-chip"><span id="result-count">0</span> total</div>
+            <div class="count-chip"><span id="staff-count">0</span> staff and faculty</div>
             <button id="create-btn" class="btn" type="button" style="width: auto; min-width: 130px">
               Create user
             </button>
           </div>
         </div>
 
-        <form id="filter-form" class="filter-bar">
+        <div class="filter-bar du-search" role="search">
           <label class="grow">
             Search
-            <input id="q" name="q" type="search" placeholder="Name, email, or ID (2020-001)" />
+            <input id="dept-user-q" type="search" placeholder="Name, email, or ID (2020-001)" autocomplete="off" />
           </label>
-          <label>
-            Role
-            <select id="role" name="role">
-              <option value="">All roles</option>
-            </select>
-          </label>
-          <label>
-            Status
-            <select id="status" name="status">
-              <option value="">All statuses</option>
-              <option value="Active">Active</option>
-              <option value="Inactive">Inactive</option>
-            </select>
-          </label>
-          <button class="btn" type="submit" style="width: auto; min-width: 110px">Apply</button>
-        </form>
+        </div>
 
         <div id="users-alert" class="alert alert-error" role="alert"></div>
         <div id="users-success" class="alert alert-success" role="status"></div>
 
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Name</th>
-                <th>Email</th>
-                <th>Role</th>
-                <th>Details</th>
-                <th>Department</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody id="users-body"></tbody>
-          </table>
-          <p id="users-empty" class="empty-state" hidden>No users match these filters.</p>
-        </div>
-
-        <div class="pagination">
-          <button id="prev-page" class="btn btn-secondary" type="button" style="width: auto">Previous</button>
-          <span id="page-label" class="page-label">Page 1</span>
-          <button id="next-page" class="btn btn-secondary" type="button" style="width: auto">Next</button>
+        <div id="dept-users" class="du-cards" role="group" aria-label="Department"></div>
+        <p id="dept-users-empty" class="empty-state" hidden>No staff or faculty accounts yet.</p>
+        <div id="dept-user-list" class="du-panel" hidden>
+          <h3 id="dept-user-title" class="du-panel__title"></h3>
+          <ul id="dept-user-rows" class="du-list"></ul>
+          <p id="dept-user-none" class="empty-state" hidden>No one in this department matches the search.</p>
         </div>
       </section>
     </div>
@@ -208,8 +177,8 @@
 
     <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
     <script src="js/api.js"></script>
-    <script src="js/shell.js?v=logo-2"></script>
+    <script src="js/shell.js?v=fsh-1"></script>
     <script src="js/attendance-common.js"></script>
-    <script src="js/users.js?v=users-hr-1"></script>
+    <script src="js/users.js?v=du-3"></script>
   </body>
 </html>

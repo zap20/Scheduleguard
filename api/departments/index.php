@@ -15,10 +15,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
 
 requireRoles(['HR', 'Dean', 'ProgramHead']);
 
+// ?active=1 → only Active departments (Manage departments can switch one off).
+$activeOnly = ($_GET['active'] ?? '') === '1';
 $stmt = db()->query(
-    'SELECT uid, name
-     FROM department
-     ORDER BY name ASC'
+    'SELECT uid, name, status
+     FROM department'
+    . ($activeOnly ? " WHERE status = 'Active'" : '')
+    . ' ORDER BY name ASC'
 );
 
 jsonSuccess([

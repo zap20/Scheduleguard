@@ -152,7 +152,6 @@ function buildStudentDashboard(string $studentId): array
             'cleared' => $cleared,
             'status' => $cleared ? 'Cleared' : 'Active',
             'reason' => $active['reason'] ?? null,
-            'href' => 'student-blocks.html',
         ],
         'schedule' => [
             'total' => count($schedules),
@@ -346,7 +345,6 @@ function buildHrDashboard(?string $departmentId = null, string $period = 'monthl
         'shortcuts' => [
             ['href' => 'attendance-hr.html', 'label' => 'Open attendance review', 'tone' => 'primary'],
             ['href' => 'gym-schedule.html', 'label' => 'GYM schedule', 'tone' => 'secondary'],
-            ['href' => 'blocking.html', 'label' => 'Blocking list (read-only)', 'tone' => 'secondary'],
         ],
     ];
 }

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="favicon.svg?v=sg-a" type="image/svg+xml" />
+    <title>Faculty schedule — ScheduleGuard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="css/app.css?v=fsh-1" />
+    <script src="js/theme-boot.js"></script>
+    <link rel="stylesheet" href="css/schedule-grid.css?v=tt-8" />
+  </head>
+  <body>
+    <!-- HR: departments → faculty who have classes this term → one person's
+         timetable and subjects. The step is kept in the URL (?dept=…&faculty=…). -->
+    <div class="app-shell">
+      <header class="topbar">
+        <div>
+          <h1>ScheduleGuard</h1>
+          <div class="meta">Faculty schedule · <span id="user-label">…</span></div>
+        </div>
+        <div class="topbar-actions">
+          <button id="logout-btn" class="btn btn-secondary" type="button">Sign out</button>
+        </div>
+      </header>
+
+      <nav id="fsh-crumbs" class="fsh-crumbs" aria-label="Breadcrumb" hidden></nav>
+      <div id="fsh-alert" class="alert alert-error" role="alert"></div>
+
+      <!-- Step 1: departments -->
+      <section id="fsh-depts" class="panel" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>Departments</h2>
+            <p class="panel-sub">Pick a department to see the faculty who already have classes this term.</p>
+          </div>
+          <div class="count-chip"><span id="fsh-total">0</span> faculty scheduled</div>
+        </div>
+        <div id="fsh-dept-cards" class="fsh-cards"></div>
+        <p id="fsh-dept-empty" class="empty-state" hidden>No active departments.</p>
+      </section>
+
+      <!-- Step 2: faculty with a schedule -->
+      <section id="fsh-faculty" class="panel" hidden>
+        <div class="panel-head">
+          <div>
+            <h2 id="fsh-faculty-title">Faculty</h2>
+            <p class="panel-sub">Faculty with classes this term. Pick one to see the timetable and subjects.</p>
+          </div>
+          <div class="count-chip"><span id="fsh-faculty-count">0</span> scheduled</div>
+        </div>
+        <div class="filter-bar" role="search">
+          <label class="grow">
+            Search
+            <input id="fsh-q" type="search" placeholder="Name or subject code" autocomplete="off" />
+          </label>
+        </div>
+        <div id="fsh-faculty-cards" class="fsh-cards fsh-cards--wide"></div>
+        <p id="fsh-faculty-empty" class="empty-state" hidden></p>
+      </section>
+
+      <!-- Step 3: one faculty member -->
+      <div id="fsh-detail" hidden>
+        <section class="panel fsh-person">
+          <span id="fsh-avatar" class="fsh-avatar fsh-avatar--lg" aria-hidden="true"></span>
+          <div class="fsh-person__who">
+            <h2 id="fsh-name"></h2>
+            <p id="fsh-meta" class="panel-sub"></p>
+          </div>
+          <dl id="fsh-person-stats" class="fsh-stats"></dl>
+          <button id="fsh-download" class="btn btn-secondary" type="button">Print</button>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Weekly timetable</h2>
+              <p class="panel-sub">Every class this person teaches this term.</p>
+            </div>
+          </div>
+          <div id="schedule-grid"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Subjects</h2>
+              <p class="panel-sub">Each subject with its class blocks, rooms and class times.</p>
+            </div>
+          </div>
+          <div id="fsh-subjects" class="stu-cards"></div>
+        </section>
+      </div>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script src="js/shell.js?v=fsh-1"></script>
+    <script src="js/attendance-common.js"></script>
+    <script src="js/schedule-grid.js?v=meet-5"></script>
+    <script src="js/faculty-schedule-hr.js?v=fsh-2"></script>
+  </body>
+</html>

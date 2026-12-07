@@ -4,91 +4,99 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="favicon.svg?v=sg-a" type="image/svg+xml" />
-    <title>My Schedule — ScheduleGuard</title>
+    <title>My schedule — ScheduleGuard</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=nt-2" />
+    <link rel="stylesheet" href="css/app.css?v=fsh-1" />
+    <link rel="stylesheet" href="css/dashboard.css?v=redesign-1" />
     <script src="js/theme-boot.js"></script>
     <link rel="stylesheet" href="css/schedule-grid.css?v=tt-8" />
-    <style>
-      #block-chip { background: rgba(3, 105, 161, 0.12); color: #075985; }
-      .status-chip { background: rgba(22, 101, 52, 0.12); color: #166534; }
-      .status-chip--irregular { background: rgba(217, 119, 6, 0.14); color: #92400e; }
-      html[data-theme="dark"] #block-chip { color: #7dd3fc; }
-      html[data-theme="dark"] .status-chip { color: #86efac; }
-      html[data-theme="dark"] .status-chip--irregular { color: #fcd34d; }
-    </style>
   </head>
   <body>
+    <!-- The student's one page: Dashboard (#overview), Student schedule (#timetable)
+         and the subject cards (#subjects). The sidebar links scroll between them. -->
     <div class="app-shell">
       <header class="topbar">
         <div>
           <h1>ScheduleGuard</h1>
-          <div class="meta">Student schedule · <span id="user-label">…</span></div>
+          <div class="meta">My schedule · <span id="user-label">…</span></div>
         </div>
         <div class="topbar-actions">
           <button id="logout-btn" class="btn btn-secondary" type="button">Sign out</button>
         </div>
       </header>
 
-      <section class="panel" style="margin-bottom: 1rem">
+      <div id="schedule-alert" class="alert alert-error" role="alert"></div>
+
+      <section id="overview" class="stu-section" aria-label="Enrollment status">
+        <div id="blocking-banner" class="db-banner is-ok" hidden>
+          <div>
+            <span class="db-banner__label">Blocking status</span>
+            <h2 id="blocking-title">Cleared for enrollment</h2>
+            <p id="blocking-text">You have no active holds.</p>
+          </div>
+        </div>
+
+        <div class="stu-stats">
+          <div class="stu-stat">
+            <span class="stu-stat__label">Term</span>
+            <strong id="term-chip">…</strong>
+          </div>
+          <div class="stu-stat">
+            <span class="stu-stat__label">Block</span>
+            <strong id="block-chip">…</strong>
+          </div>
+          <div class="stu-stat">
+            <span class="stu-stat__label">Status</span>
+            <strong id="status-chip" class="stu-status">…</strong>
+          </div>
+          <div class="stu-stat">
+            <span class="stu-stat__label">Subjects</span>
+            <strong id="subject-count">0</strong>
+          </div>
+        </div>
+      </section>
+
+      <section id="timetable" class="panel stu-section">
         <div class="panel-head">
           <div>
             <h2>Weekly timetable</h2>
             <p class="panel-sub">
-              Your distributed subjects for this semester. Each subject shows its
-              instructor (or <strong>TBF</strong> if not yet assigned).
+              Your classes for this semester. Each one shows its instructor
+              (or <strong>TBF</strong> if not yet assigned).
             </p>
           </div>
-          <span class="term-chip" id="term-chip">…</span>
-          <span class="term-chip" id="block-chip" hidden></span>
-          <span class="term-chip status-chip" id="status-chip" hidden></span>
-          <div class="count-chip"><span id="result-count">0</span> subjects</div>
+          <div class="count-chip"><span id="result-count">0</span> classes</div>
           <button id="schedule-download" class="btn btn-secondary" type="button" disabled>
             Download
           </button>
         </div>
-        <div id="schedule-alert" class="alert alert-error" role="alert"></div>
         <div id="schedule-grid"></div>
         <p id="schedule-empty" class="empty-state" hidden>
           No distributed classes yet. Check back after your Program Head releases your schedule.
         </p>
       </section>
 
-      <section class="panel">
+      <section id="subjects" class="panel stu-section">
         <div class="panel-head">
           <div>
             <h2>Subject list</h2>
-            <p class="panel-sub">
-              One row per enrolled subject — code, instructor, and block.
-            </p>
+            <p class="panel-sub">Every subject you're enrolled in, with its instructor, block and class times.</p>
           </div>
         </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Subject code</th>
-                <th>Instructor</th>
-                <th>Block</th>
-                <th>Day / Time</th>
-                <th>Room</th>
-              </tr>
-            </thead>
-            <tbody id="schedule-body"></tbody>
-          </table>
-        </div>
+        <div id="subject-cards" class="stu-cards"></div>
+        <p id="subject-empty" class="empty-state" hidden>No subjects yet.</p>
       </section>
     </div>
 
     <script src="js/api.js"></script>
-    <script src="js/shell.js?v=logo-2"></script>
+    <script src="js/shell.js?v=fsh-1"></script>
     <script src="js/attendance-common.js"></script>
     <script src="js/schedule-grid.js?v=meet-5"></script>
-    <script src="js/student-schedule.js?v=dl-6"></script>
+    <script src="js/student-schedule.js?v=stu-2"></script>
   </body>
 </html>

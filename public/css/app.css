@@ -1112,7 +1112,9 @@ body.has-app-drawer {
   flex: 1 1 280px;
 }
 
-.filter-bar input[type="search"] {
+.filter-bar input[type="search"],
+.filter-bar input[type="text"],
+.dpt-rename input {
   min-width: 180px;
   width: 100%;
   border: 1px solid var(--line);
@@ -3134,4 +3136,620 @@ html[data-theme="dark"] .tw-chip { color: #fcd34d; }
 .nt-explain[hidden],
 .nt-list[hidden] {
   display: none;
+}
+
+/* Student page: dashboard, timetable and subject cards on one page */
+html {
+  scroll-padding-top: 16px;
+}
+
+.stu-section {
+  scroll-margin-top: 16px;
+}
+
+#overview {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.stu-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.stu-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.stu-stat__label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.stu-stat strong {
+  font-size: 1.1rem;
+  color: var(--ink);
+}
+
+.stu-status {
+  color: var(--ok) !important;
+}
+
+.stu-status--irregular {
+  color: var(--accent) !important;
+}
+
+#timetable {
+  margin-bottom: 1rem;
+}
+
+.stu-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.stu-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 6px 18px rgba(16, 35, 63, 0.05);
+}
+
+.stu-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stu-card__code {
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: var(--brand-deep);
+  background: color-mix(in srgb, var(--brand) 12%, transparent);
+}
+
+.stu-card__block {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.stu-card__title {
+  margin: 0;
+  font-size: 1.02rem;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.stu-card__who {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.stu-card__who svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  flex: none;
+}
+
+.stu-card__who.is-tbf {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.stu-card__times {
+  list-style: none;
+  margin: auto 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stu-card__times li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.88rem;
+}
+
+.stu-card__day {
+  min-width: 2.4rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.stu-card__time {
+  color: var(--ink);
+}
+
+.stu-card__room {
+  margin-left: auto;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+/* HR attendance: one card per department */
+.hrd-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+  margin-bottom: 1rem;
+}
+
+.hrd-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.hrd-card:hover {
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--line));
+}
+
+.hrd-card.is-active {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 20%, transparent);
+  background: color-mix(in srgb, var(--brand) 6%, var(--surface));
+}
+
+.hrd-card__name {
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.hrd-card__total {
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.hrd-card__total strong {
+  font-size: 1.6rem;
+  color: var(--ink);
+  margin-right: 2px;
+}
+
+.hrd-card__rate,
+.hrd-card__faculty {
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+.hrd-card__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0;
+}
+
+.hrd-pill {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.hrd-pill--present {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+}
+
+.hrd-pill--late {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.hrd-pill--absent {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.hrd-records-title {
+  margin: 0.5rem 0 0.75rem;
+  font-size: 1.05rem;
+}
+
+/* Manage departments: one card per department */
+.dpt-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.dpt-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.dpt-card.is-inactive {
+  background: color-mix(in srgb, var(--ink) 4%, var(--surface));
+}
+
+.dpt-card.is-inactive .dpt-card__name,
+.dpt-card.is-inactive .dpt-card__counts {
+  opacity: 0.6;
+}
+
+.dpt-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dpt-card__name {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.dpt-card__edit,
+.dpt-rename .btn {
+  width: auto;
+  margin: 0;
+  padding: 0.45rem 0.8rem;
+  font-size: 0.85rem;
+}
+
+.dpt-rename {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.dpt-rename input {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.dpt-card__counts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.dpt-card__counts strong {
+  color: var(--ink);
+  font-size: 1.05rem;
+}
+
+.dpt-card__status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.dpt-badge {
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+}
+
+.dpt-badge--off {
+  color: var(--ink-soft);
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+/* Users page: staff and faculty, one card per department; the selected card's
+   people are listed under the cards */
+.du-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.du-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.du-card:hover {
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--line));
+}
+
+.du-card.is-active {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 20%, transparent);
+  background: color-mix(in srgb, var(--brand) 6%, var(--surface));
+}
+
+.du-card__top {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.du-card__name {
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.du-card__count {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--brand-deep);
+}
+
+.du-card__roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.du-chip {
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: var(--ink-soft);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+.du-tag {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: var(--ink-soft);
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.du-panel {
+  margin-top: 1rem;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.du-panel__title {
+  margin: 0;
+  padding: 14px 18px;
+  font-size: 1.05rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.du-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+
+.du-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 18px;
+}
+
+.du-row + .du-row {
+  border-top: 1px solid var(--line);
+}
+
+.du-row.is-off {
+  opacity: 0.6;
+}
+
+.du-row__who {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.du-row__name {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.du-row__mail {
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.du-row__id {
+  min-width: 5.5rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.du-row__actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* ---------- HR Faculty schedule (faculty-schedule-hr.html) ---------- */
+.fsh-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+.fsh-crumbs button {
+  border: 0;
+  background: none;
+  padding: 10px 4px;
+  min-height: 44px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--brand);
+  cursor: pointer;
+}
+.fsh-crumbs button:hover { text-decoration: underline; }
+.fsh-crumbs [aria-current] { font-weight: 600; color: var(--ink); }
+
+.fsh-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 14px;
+}
+.fsh-cards--wide { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+
+.fsh-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.fsh-card:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--brand) 55%, var(--line));
+  box-shadow: 0 10px 26px rgba(16, 35, 63, 0.1);
+}
+.fsh-card:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.fsh-card.is-empty {
+  cursor: not-allowed;
+  border-style: dashed;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--ink-soft);
+}
+
+.fsh-dept { min-height: 128px; }
+.fsh-dept__top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.fsh-dept__name { font-size: 1.15rem; font-weight: 700; }
+.fsh-dept__count { font-size: 1.8rem; font-weight: 700; color: var(--brand); }
+.fsh-card.is-empty .fsh-dept__count { color: var(--ink-soft); }
+.fsh-dept__note { font-size: 0.88rem; color: var(--ink-soft); margin-top: auto; }
+
+.fsh-fac__who { display: flex; align-items: center; gap: 12px; }
+.fsh-fac__who > span:last-child { display: flex; flex-direction: column; }
+.fsh-fac__name { font-size: 1.05rem; font-weight: 700; }
+.fsh-fac__type { font-size: 0.85rem; color: var(--ink-soft); }
+
+.fsh-avatar {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  color: var(--brand-deep);
+  background: color-mix(in srgb, var(--brand) 14%, transparent);
+}
+.fsh-avatar--lg { width: 58px; height: 58px; font-size: 1.15rem; }
+
+.fsh-stats--tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fsh-stat {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.fsh-stat strong { font-size: 1.2rem; }
+.fsh-stat span { font-size: 0.78rem; color: var(--ink-soft); }
+
+.fsh-codes { display: flex; flex-wrap: wrap; gap: 6px; }
+.fsh-code {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.fsh-tone-0 { background: #d7efec; color: #084f4f; }
+.fsh-tone-1 { background: #fdecd3; color: #7a3e04; }
+.fsh-tone-2 { background: #dde7f7; color: #1e3a6e; }
+.fsh-tone-3 { background: #f3e1f5; color: #6b2172; }
+.fsh-tone-4 { background: #e3f1d9; color: #2f5512; }
+.fsh-tone-5 { background: #f6e0dc; color: #7c2a1c; }
+html[data-theme="dark"] .fsh-code { filter: brightness(0.9); }
+
+#fsh-detail { display: flex; flex-direction: column; gap: 1rem; }
+#fsh-detail[hidden] { display: none; }
+.fsh-person { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
+.fsh-person__who { flex: 1 1 240px; min-width: 0; }
+.fsh-person__who h2 { margin: 0 0 4px; }
+.fsh-person__who .panel-sub { margin: 0; }
+.fsh-person .fsh-stats { display: flex; gap: 24px; margin: 0; }
+.fsh-person .fsh-stats div { display: flex; flex-direction: column-reverse; }
+.fsh-person .fsh-stats dt { font-size: 0.8rem; color: var(--ink-soft); }
+.fsh-person .fsh-stats dd { margin: 0; font-size: 1.5rem; font-weight: 700; }
+.fsh-person .btn { width: auto; }
+
+@media print {
+  .sidebar, .app-sidebar, .topbar, .fsh-crumbs, #fsh-download { display: none !important; }
 }

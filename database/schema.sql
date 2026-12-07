@@ -38,6 +38,7 @@ SET FOREIGN_KEY_CHECKS = 1;
 CREATE TABLE department (
   uid VARCHAR(36) NOT NULL,
   name VARCHAR(150) NOT NULL,
+  status ENUM('Active','Inactive') NOT NULL DEFAULT 'Active',
   createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (uid),
   UNIQUE KEY uq_department_name (name)

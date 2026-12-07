@@ -155,7 +155,7 @@
         return;
       }
 
-      window.location.href = "app.html";
+      window.location.href = user.role === "Student" ? "student-schedule.html" : "app.html";
     } catch (err) {
       showError(err.message || "Sign-in failed.");
       resetButton();

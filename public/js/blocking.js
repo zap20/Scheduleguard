@@ -5,7 +5,7 @@
   const Api = window.ScheduleGuardApi;
   // With a studentId the page is the add block / subject screen (blocking-assign.js).
   if (new URLSearchParams(window.location.search).get("studentId")) return;
-  const user = await Att.requireRole(["ProgramHead", "Dean", "HR"]);
+  const user = await Att.requireRole(["ProgramHead", "Dean"]);
   if (!user) return;
   // Avoids a flash of the holds list before blocking-assign.js shows the class blocks.
   if (user.role === "ProgramHead") document.getElementById("holds-panel").hidden = true;

@@ -279,75 +279,177 @@
     }, "image/png");
   });
 
+  function dayShort(day) {
+    return String(day || "").slice(0, 3);
+  }
+
+  function to12(t) {
+    const m = toMinutes(t);
+    return clockLabel(m);
+  }
+
+  // One card per subject; a subject that meets twice a week lists both times.
+  function subjectCardsHtml(rows) {
+    const bySubject = {};
+    const order = [];
+    rows.forEach(function (row) {
+      const key = row.subjectCode || row.subjectName;
+      if (!bySubject[key]) {
+        bySubject[key] = { row: row, meetings: [] };
+        order.push(key);
+      }
+      bySubject[key].meetings.push(row);
+    });
+    order.sort();
+    return order.map(function (key) {
+      const s = bySubject[key];
+      const r = s.row;
+      const tbf = instructorLabel(r) === "TBF";
+      const meetings = s.meetings.map(function (m) {
+        const room = (m.roomLabel || "").trim();
+        return (
+          '<li><span class="stu-card__day">' + escapeHtml(dayShort(m.day)) + "</span>" +
+          '<span class="stu-card__time">' + escapeHtml(to12(m.startTime) + " – " + to12(m.endTime)) + "</span>" +
+          (room ? '<span class="stu-card__room">' + escapeHtml(room) + "</span>" : "") +
+          "</li>"
+        );
+      }).join("");
+      return (
+        '<article class="stu-card">' +
+        '<div class="stu-card__head">' +
+        '<span class="stu-card__code">' + escapeHtml(r.subjectCode || "") + "</span>" +
+        '<span class="stu-card__block">' + escapeHtml(blockLabel(r)) + "</span>" +
+        "</div>" +
+        '<h3 class="stu-card__title">' + escapeHtml(r.subjectName || "") + "</h3>" +
+        '<p class="stu-card__who' + (tbf ? " is-tbf" : "") + '">' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>' +
+        escapeHtml(tbf ? "Instructor TBF" : instructorLabel(r)) +
+        "</p>" +
+        '<ul class="stu-card__times">' + meetings + "</ul>" +
+        "</article>"
+      );
+    }).join("");
+  }
+
+  function greeting(name) {
+    const h = new Date().getHours();
+    const part = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+    return part + ", " + name;
+  }
+
+  async function loadBlocking() {
+    try {
+      const res = await Api.api("/dashboard/summary.php");
+      const b = res.data && res.data.dashboard && res.data.dashboard.blocking;
+      if (!b) return;
+      const blocked = !b.cleared;
+      const banner = document.getElementById("blocking-banner");
+      banner.classList.toggle("is-ok", !blocked);
+      banner.classList.toggle("is-danger", blocked);
+      document.getElementById("blocking-title").textContent =
+        blocked ? "Blocked from enrollment" : "Cleared for enrollment";
+      document.getElementById("blocking-text").textContent = blocked
+        ? b.reason ? "Reason: " + b.reason : "You have an active hold."
+        : "You have no active holds.";
+      banner.hidden = false;
+    } catch (err) {
+      /* the rest of the page still works */
+    }
+  }
+
   async function load() {
     try {
       const result = await Api.api("/student/schedule.php");
       const rows = result.data.schedules || [];
       const term = result.data.term;
-      const termChip = document.getElementById("term-chip");
-      if (termChip && term) {
-        termChip.textContent = term.label || "Sem " + term.semester;
-      }
       lastRows = rows;
       lastBlockLabel = blockText(result.data);
       lastStatus = statusText(result.data);
       lastYearLevel = String(result.data.yearLevel || "");
-      const blockChip = document.getElementById("block-chip");
-      blockChip.textContent = "Block: " + lastBlockLabel;
-      blockChip.hidden = false;
-      const statusChip = document.getElementById("status-chip");
-      statusChip.textContent = "Status: " + lastStatus;
-      statusChip.classList.toggle("status-chip--irregular", lastStatus === "Irregular");
-      statusChip.hidden = false;
       lastTermLabel = term ? term.label || "Sem " + term.semester : "";
+      document.getElementById("term-chip").textContent =
+        lastTermLabel.replace(/\s+Sem\s+/, " · Sem ") || "—";
+      document.getElementById("block-chip").textContent = lastBlockLabel;
+      const statusChip = document.getElementById("status-chip");
+      statusChip.textContent = lastStatus;
+      statusChip.classList.toggle("stu-status--irregular", lastStatus === "Irregular");
       downloadBtn.disabled = !rows.length;
       document.getElementById("result-count").textContent = String(rows.length);
-      const body = document.getElementById("schedule-body");
 
+      const codes = {};
+      rows.forEach(function (r) { codes[r.subjectCode || r.subjectName] = true; });
+      document.getElementById("subject-count").textContent = String(Object.keys(codes).length);
+
+      const cardsEl = document.getElementById("subject-cards");
+      const subjectEmpty = document.getElementById("subject-empty");
       if (!rows.length) {
         gridEl.innerHTML = "";
-        body.innerHTML = "";
+        cardsEl.innerHTML = "";
         emptyEl.hidden = false;
+        subjectEmpty.hidden = false;
         return;
       }
 
       emptyEl.hidden = true;
+      subjectEmpty.hidden = true;
       gridEl.innerHTML = window.renderScheduleGrid(toGridBlocks(rows));
-
-      body.innerHTML = rows
-        .map(function (row) {
-          return (
-            "<tr>" +
-            "<td class=\"cell-strong\">" +
-            escapeHtml(row.subjectCode) +
-            '<div class="cell-muted">' +
-            escapeHtml(row.subjectName) +
-            "</div></td>" +
-            "<td>" +
-            escapeHtml(instructorLabel(row)) +
-            "</td>" +
-            "<td>" +
-            escapeHtml(blockLabel(row)) +
-            "</td>" +
-            "<td>" +
-            escapeHtml(row.day) +
-            " " +
-            escapeHtml(row.startTime) +
-            "–" +
-            escapeHtml(row.endTime) +
-            "</td>" +
-            "<td>" +
-            escapeHtml(row.roomLabel) +
-            "</td>" +
-            "</tr>"
-          );
-        })
-        .join("");
+      cardsEl.innerHTML = subjectCardsHtml(rows);
     } catch (err) {
       alertEl.textContent = err.message || "Unable to load schedule.";
       alertEl.classList.add("show");
     }
   }
 
-  load();
+  // The sidebar's Dashboard and Student schedule links point at sections of this
+  // page: scroll to them, and keep the link for the section in view highlighted.
+  function bindSectionNav() {
+    const links = Array.prototype.slice.call(
+      document.querySelectorAll('.drawer-nav a[href^="student-schedule.html#"]')
+    );
+    if (!links.length) return;
+    const targets = links.map(function (a) {
+      return document.getElementById(a.getAttribute("href").split("#")[1]);
+    });
+
+    function setActive(index) {
+      links.forEach(function (a, i) {
+        a.classList.toggle("is-active", i === index);
+        if (i === index) a.setAttribute("aria-current", "location");
+        else a.removeAttribute("aria-current");
+      });
+    }
+
+    links.forEach(function (a, i) {
+      a.addEventListener("click", function (e) {
+        const target = targets[i];
+        if (!target) return;
+        e.preventDefault();
+        if (i === 0) window.scrollTo({ top: 0, behavior: "smooth" });
+        else target.scrollIntoView({ behavior: "smooth", block: "start" });
+        history.replaceState(null, "", "#" + target.id);
+        setActive(i);
+      });
+    });
+
+    function spy() {
+      const line = window.innerHeight * 0.35;
+      let current = 0;
+      targets.forEach(function (t, i) {
+        if (t && t.getBoundingClientRect().top <= line) current = i;
+      });
+      setActive(current);
+    }
+    window.addEventListener("scroll", spy, { passive: true });
+    spy();
+  }
+
+  const title = document.querySelector("[data-shell-title]");
+  if (title) title.textContent = greeting(user.firstName);
+
+  await Promise.all([load(), loadBlocking()]);
+  bindSectionNav();
+  if (window.location.hash) {
+    const target = document.getElementById(window.location.hash.slice(1));
+    if (target && target.id !== "overview") target.scrollIntoView({ block: "start" });
+  }
 })();

@@ -11,7 +11,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=nt-2" />
+    <link rel="stylesheet" href="css/app.css?v=fsh-1" />
     <script src="js/theme-boot.js"></script>
   </head>
   <body>
@@ -38,13 +38,10 @@
           <div class="count-chip"><span id="result-count">0</span> records</div>
         </div>
 
+        <!-- One card per department; the pressed card filters the records below. -->
+        <div id="dept-cards" class="hrd-cards" role="group" aria-label="Department"></div>
+
         <form id="filter-form" class="filter-bar">
-          <label>
-            Department
-            <select id="departmentId" name="departmentId">
-              <option value="">All departments</option>
-            </select>
-          </label>
           <label>
             From
             <input id="dateFrom" name="dateFrom" type="date" />
@@ -57,6 +54,8 @@
         </form>
 
         <div id="attendance-alert" class="alert alert-error" role="alert"></div>
+
+        <h3 id="records-title" class="hrd-records-title">All departments</h3>
 
         <div class="table-wrap">
           <table class="data-table">
@@ -80,8 +79,8 @@
     </div>
 
     <script src="js/api.js"></script>
-    <script src="js/shell.js?v=logo-2"></script>
+    <script src="js/shell.js?v=fsh-1"></script>
     <script src="js/attendance-common.js"></script>
-    <script src="js/attendance-hr.js"></script>
+    <script src="js/attendance-hr.js?v=hrd-2"></script>
   </body>
 </html>

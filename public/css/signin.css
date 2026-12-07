@@ -383,7 +383,7 @@ html[data-theme="dark"] .signin-btn .signin-sun {
   color: var(--si-strong);
 }
 
-.signin-features span {
+.signin-features div span {
   display: block;
   margin-top: 2px;
   font-size: 0.9rem;

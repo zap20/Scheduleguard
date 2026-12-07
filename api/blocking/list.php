@@ -15,7 +15,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     jsonError('Method not allowed.', 405);
 }
 
-$user = requireRoles(['ProgramHead', 'Dean', 'HR']);
+$user = requireRoles(['ProgramHead', 'Dean']);
 
 $departmentId = isset($_GET['departmentId']) ? trim((string) $_GET['departmentId']) : '';
 $status = isset($_GET['status']) ? trim((string) $_GET['status']) : '';

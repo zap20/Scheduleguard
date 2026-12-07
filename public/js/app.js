@@ -449,7 +449,6 @@
           : "You have an active hold."
         : "You have no active holds.") +
       "</p></div>" +
-      link(d.blocking.href, "View blocking details", "db-btn db-btn--outline") +
       "</section>" +
       card({
         title: "Finalized schedule",
@@ -653,7 +652,15 @@
                 departments
               )
             : empty("No departments to show.")),
+      }) +
+      card({
+        title: "Faculty schedule",
+        sub: "Who already has classes this term, by department, with each person's timetable and subjects.",
+        action: link("faculty-schedule-hr.html", "Open faculty schedule", "db-btn"),
+        body: '<p id="hr-fs-summary" class="db-muted">Counting scheduled faculty…</p>',
       }) + attendanceCard(d, link("attendance-hr.html", "Open attendance review", "db-btn"));
+
+    loadHrFacultyScheduleSummary();
 
     bindPeriodButtons();
     const select = document.getElementById("hr-department-filter");
@@ -662,6 +669,27 @@
         hrSelectedDepartmentId = select.value;
         reload(selectedPeriod, "#hr-department-filter");
       });
+    }
+  }
+
+  async function loadHrFacultyScheduleSummary() {
+    const el = document.getElementById("hr-fs-summary");
+    if (!el) return;
+    try {
+      const res = await Api.api("/schedules/faculty-view.php");
+      const people = {};
+      let classes = 0;
+      (res.data.schedules || []).forEach(function (r) {
+        if (!r.facultyId) return;
+        people[r.facultyId] = true;
+        classes += 1;
+      });
+      const n = Object.keys(people).length;
+      el.textContent = n
+        ? plural(n, "faculty member") + " with a schedule · " + plural(classes, "class", "classes") + " a week."
+        : "No faculty have classes assigned yet this term.";
+    } catch (err) {
+      el.textContent = "Couldn't load faculty schedules.";
     }
   }
 
@@ -862,6 +890,12 @@
   async function boot() {
     if (!Api.getToken()) {
       window.location.href = "index.html";
+      return;
+    }
+    // Students have one page that holds their dashboard and schedule.
+    const signedIn = Api.getStoredUser();
+    if (signedIn && signedIn.role === "Student") {
+      window.location.replace("student-schedule.html");
       return;
     }
     try {

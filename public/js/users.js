@@ -4,9 +4,6 @@
   const Att = window.ScheduleGuardAttendance;
   const Api = window.ScheduleGuardApi;
 
-  let page = 1;
-  const pageSize = 10;
-  let totalPages = 1;
   let roles = [];
   let filterRoles = [];
   let managesAll = false;
@@ -16,9 +13,7 @@
 
   const alertEl = document.getElementById("users-alert");
   const successEl = document.getElementById("users-success");
-  const bodyEl = document.getElementById("users-body");
-  const emptyEl = document.getElementById("users-empty");
-  const form = document.getElementById("filter-form");
+  const searchEl = document.getElementById("dept-user-q");
 
   function escapeHtml(value) {
     return String(value)
@@ -81,40 +76,15 @@
     document.getElementById("form-studentType").required = role === "Student";
   }
 
-  function queryString() {
-    const params = new URLSearchParams();
-    if (form.q.value.trim()) params.set("q", form.q.value.trim());
-    if (form.role.value) params.set("role", form.role.value);
-    if (form.status.value) params.set("status", form.status.value);
-    params.set("page", String(page));
-    params.set("pageSize", String(pageSize));
-    return "?" + params.toString();
-  }
-
   function fillRoleSelects() {
-    const filterRole = document.getElementById("role");
     const formRole = document.getElementById("form-role");
-    const currentFilter = filterRole.value;
-    const listedFilter = filterRoles.length ? filterRoles : roles;
-
-    filterRole.innerHTML = '<option value="">All roles</option>';
     formRole.innerHTML = "";
-
-    listedFilter.forEach(function (role) {
-      const opt1 = document.createElement("option");
-      opt1.value = role;
-      opt1.textContent = role;
-      filterRole.appendChild(opt1);
-    });
-
     roles.forEach(function (role) {
-      const opt2 = document.createElement("option");
-      opt2.value = role;
-      opt2.textContent = role;
-      formRole.appendChild(opt2);
+      const opt = document.createElement("option");
+      opt.value = role;
+      opt.textContent = role;
+      formRole.appendChild(opt);
     });
-
-    filterRole.value = currentFilter;
   }
 
   function ensureFormRoleOption(role) {
@@ -142,83 +112,152 @@
     select.disabled = true;
   }
 
-  function renderUsers(users) {
-    usersById = {};
-    if (!users.length) {
-      bodyEl.innerHTML = "";
-      emptyEl.hidden = false;
+  const ROLE_ORDER = ["Dean", "ProgramHead", "Faculty", "HR", "Checker"];
+  const ROLE_LABEL = { ProgramHead: "Program Head" };
+  let departments = [];
+
+  function actionsHtml(row) {
+    const canDeactivate = row.status === "Active" && currentUser && row.uid !== currentUser.uid;
+    return (
+      (row.role === "Faculty" && row.schoolId
+        ? '<button type="button" class="btn btn-secondary btn-small" data-qr="' + escapeHtml(row.uid) + '">QR</button>'
+        : "") +
+      '<button type="button" class="btn btn-secondary btn-small" data-edit="' + escapeHtml(row.uid) + '">Edit</button>' +
+      (canDeactivate
+        ? '<button type="button" class="btn btn-small" data-deactivate="' + escapeHtml(row.uid) + '">Deactivate</button>'
+        : "")
+    );
+  }
+
+  function bindActions(container) {
+    container.querySelectorAll("[data-edit]").forEach(function (btn) {
+      btn.addEventListener("click", function () { openEdit(btn.getAttribute("data-edit")); });
+    });
+    container.querySelectorAll("[data-deactivate]").forEach(function (btn) {
+      btn.addEventListener("click", function () { deactivateUser(btn.getAttribute("data-deactivate")); });
+    });
+    container.querySelectorAll("[data-qr]").forEach(function (btn) {
+      btn.addEventListener("click", function () { openFacultyQr(btn.getAttribute("data-qr")); });
+    });
+  }
+
+  // Everyone but students: one card per department; the selected card's people
+  // are listed under the cards.
+  let deptGroups = {};
+  let deptOrder = [];
+  let selectedDept = null;
+  let searchQ = "";
+
+  function matches(u) {
+    if (!searchQ) return true;
+    return [u.fullName, u.email, u.schoolId].some(function (v) {
+      return String(v || "").toLowerCase().indexOf(searchQ) !== -1;
+    });
+  }
+
+  function userRowHtml(u) {
+    return (
+      '<li class="du-row' + (u.status === "Active" ? "" : " is-off") + '">' +
+      '<span class="user-avatar" aria-hidden="true">' + escapeHtml(initials(u.fullName)) + "</span>" +
+      '<div class="du-row__who"><span class="du-row__name">' + escapeHtml(u.fullName) + "</span>" +
+      '<span class="du-row__mail">' + escapeHtml(u.email) + "</span></div>" +
+      '<span class="du-row__id">' + escapeHtml(u.schoolId || "—") + "</span>" +
+      '<span class="role-pill role-pill--' + escapeHtml(String(u.role || "").toLowerCase()) + '">' +
+      escapeHtml(ROLE_LABEL[u.role] || u.role) + "</span>" +
+      statusBadge(u.status) +
+      '<span class="du-row__actions">' + actionsHtml(u) + "</span>" +
+      "</li>"
+    );
+  }
+
+  function renderDeptUsers() {
+    const wrap = document.getElementById("dept-users");
+    const hits = {};
+    deptOrder.forEach(function (d) { hits[d.uid] = deptGroups[d.uid].filter(matches); });
+    const visible = deptOrder.filter(function (d) { return !searchQ || hits[d.uid].length; });
+    if (selectedDept === null || !visible.some(function (d) { return d.uid === selectedDept; })) {
+      selectedDept = visible.length ? visible[0].uid : null;
+    }
+    wrap.innerHTML = visible.map(function (d) {
+      const list = hits[d.uid];
+      const counts = {};
+      list.forEach(function (u) { counts[u.role] = (counts[u.role] || 0) + 1; });
+      const on = d.uid === selectedDept;
+      return (
+        '<button type="button" class="du-card' + (on ? " is-active" : "") +
+        '" data-dept-card="' + escapeHtml(d.uid) + '" aria-pressed="' + on + '">' +
+        '<span class="du-card__top"><span class="du-card__name">' + escapeHtml(d.name) + "</span>" +
+        '<span class="du-card__count">' + list.length + "</span></span>" +
+        '<span class="du-card__roles">' +
+        ROLE_ORDER.filter(function (r) { return counts[r]; }).map(function (r) {
+          return '<span class="du-chip">' + counts[r] + " " + escapeHtml(ROLE_LABEL[r] || r) + "</span>";
+        }).join("") +
+        "</span>" +
+        (d.inactive ? '<span class="du-tag">Inactive department</span>' : "") +
+        "</button>"
+      );
+    }).join("");
+    wrap.querySelectorAll("[data-dept-card]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        selectedDept = btn.getAttribute("data-dept-card");
+        renderDeptUsers();
+      });
+    });
+
+    const none = document.getElementById("dept-user-none");
+    const panel = document.getElementById("dept-user-list");
+    const dept = visible.find(function (d) { return d.uid === selectedDept; });
+    none.hidden = true;
+    panel.hidden = !dept && !searchQ;
+    if (!dept) {
+      document.getElementById("dept-user-title").textContent = searchQ ? "No matches" : "";
+      document.getElementById("dept-user-rows").innerHTML = "";
+      if (searchQ) {
+        none.textContent = "No staff or faculty match “" + searchEl.value.trim() + "”.";
+        none.hidden = false;
+      }
       return;
     }
-    emptyEl.hidden = true;
-
-    bodyEl.innerHTML = users
-      .map(function (row) {
-        usersById[row.uid] = row;
-        const canDeactivate =
-          row.status === "Active" && currentUser && row.uid !== currentUser.uid;
-
-        return (
-          "<tr>" +
-          '<td class="cell-strong">' +
-          escapeHtml(row.schoolId || "—") +
-          "</td>" +
-          '<td><div class="user-name"><span class="user-avatar" aria-hidden="true">' +
-          escapeHtml(initials(row.fullName)) +
-          "</span>" +
-          escapeHtml(row.fullName) +
-          "</div></td>" +
-          "<td>" +
-          escapeHtml(row.email) +
-          "</td>" +
-          '<td><span class="role-pill role-pill--' +
-          escapeHtml(String(row.role || "").toLowerCase()) +
-          '">' +
-          escapeHtml(row.role) +
-          "</span></td>" +
-          "<td>" +
-          escapeHtml(roleDetails(row)) +
-          "</td>" +
-          "<td>" +
-          escapeHtml(row.departmentName || "—") +
-          "</td>" +
-          "<td>" +
-          statusBadge(row.status) +
-          "</td>" +
-          "<td class=\"action-cell\">" +
-          (row.role === "Faculty" && row.schoolId
-            ? '<button type="button" class="btn btn-secondary btn-small" data-qr="' +
-              escapeHtml(row.uid) +
-              '">QR</button>'
-            : "") +
-          '<button type="button" class="btn btn-secondary btn-small" data-edit="' +
-          escapeHtml(row.uid) +
-          '">Edit</button>' +
-          (canDeactivate
-            ? '<button type="button" class="btn btn-small" data-deactivate="' +
-              escapeHtml(row.uid) +
-              '">Deactivate</button>'
-            : "") +
-          "</td>" +
-          "</tr>"
-        );
-      })
-      .join("");
-
-    bodyEl.querySelectorAll("[data-edit]").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        openEdit(btn.getAttribute("data-edit"));
-      });
+    const list = hits[dept.uid].slice().sort(function (a, b) {
+      const r = ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role);
+      return r !== 0 ? r : String(a.fullName).localeCompare(String(b.fullName));
     });
-    bodyEl.querySelectorAll("[data-deactivate]").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        deactivateUser(btn.getAttribute("data-deactivate"));
-      });
+    document.getElementById("dept-user-title").textContent =
+      dept.name + " · " + list.length + (list.length === 1 ? " person" : " people") +
+      (searchQ ? " matching “" + searchEl.value.trim() + "”" : "");
+    const rows = document.getElementById("dept-user-rows");
+    rows.innerHTML = list.map(userRowHtml).join("");
+    bindActions(rows);
+  }
+
+  async function loadDeptUsers() {
+    const result = await Api.api("/users/list.php?excludeStudents=1&page=1&pageSize=500");
+    const users = result.data.users || [];
+    if (result.data.roles) {
+      roles = result.data.roles;
+      filterRoles = result.data.filterRoles || result.data.roles;
+      managesAll = !!result.data.managesAll;
+      fillRoleSelects();
+    }
+    document.getElementById("staff-count").textContent = String(users.length);
+    document.getElementById("dept-users-empty").hidden = users.length > 0;
+
+    deptGroups = {};
+    users.forEach(function (u) {
+      usersById[u.uid] = u;
+      const key = u.departmentId || "";
+      (deptGroups[key] = deptGroups[key] || []).push(u);
     });
-    bodyEl.querySelectorAll("[data-qr]").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        openFacultyQr(btn.getAttribute("data-qr"));
-      });
+    deptOrder = departments
+      .filter(function (d) { return deptGroups[d.uid]; })
+      .map(function (d) { return { uid: d.uid, name: d.name, inactive: d.status === "Inactive" }; });
+    Object.keys(deptGroups).forEach(function (key) {
+      if (key && !deptOrder.some(function (d) { return d.uid === key; })) {
+        deptOrder.push({ uid: key, name: deptGroups[key][0].departmentName || "Department", inactive: false });
+      }
     });
+    if (deptGroups[""]) deptOrder.push({ uid: "", name: "No department", inactive: false });
+    renderDeptUsers();
   }
 
   function openFacultyQr(uid) {
@@ -248,31 +287,14 @@
     document.getElementById("faculty-qr-code").innerHTML = "";
   }
 
-  function updatePagination(pagination) {
-    totalPages = pagination.totalPages || 1;
-    page = pagination.page || 1;
-    document.getElementById("result-count").textContent = String(pagination.total || 0);
-    document.getElementById("page-label").textContent =
-      "Page " + page + " of " + totalPages;
-    document.getElementById("prev-page").disabled = page <= 1;
-    document.getElementById("next-page").disabled = page >= totalPages;
-  }
-
   async function loadUsers() {
     hideMessages();
-    const result = await Api.api("/users/list.php" + queryString());
-    if (result.data.roles) {
-      roles = result.data.roles;
-      filterRoles = result.data.filterRoles || result.data.roles;
-      managesAll = !!result.data.managesAll;
-      fillRoleSelects();
-    }
-    renderUsers(result.data.users || []);
-    updatePagination(result.data.pagination || {});
+    await loadDeptUsers();
   }
 
   async function loadDepartments() {
     const result = await Api.api("/departments/index.php");
+    departments = result.data.departments || [];
     const select = document.getElementById("form-departmentId");
     (result.data.departments || []).forEach(function (dept) {
       const opt = document.createElement("option");
@@ -369,30 +391,9 @@
     }
   }
 
-  form.addEventListener("submit", function (event) {
-    event.preventDefault();
-    page = 1;
-    loadUsers().catch(function (err) {
-      showError(err.message || "Unable to load users.");
-    });
-  });
-
-  document.getElementById("prev-page").addEventListener("click", function () {
-    if (page > 1) {
-      page -= 1;
-      loadUsers().catch(function (err) {
-        showError(err.message || "Unable to load users.");
-      });
-    }
-  });
-
-  document.getElementById("next-page").addEventListener("click", function () {
-    if (page < totalPages) {
-      page += 1;
-      loadUsers().catch(function (err) {
-        showError(err.message || "Unable to load users.");
-      });
-    }
+  searchEl.addEventListener("input", function () {
+    searchQ = searchEl.value.trim().toLowerCase();
+    renderDeptUsers();
   });
 
   document.getElementById("create-btn").addEventListener("click", openCreate);
@@ -476,7 +477,6 @@
           body: JSON.stringify(payload),
         });
         showSuccess("User created.");
-        page = 1;
       }
       closeModal();
       await loadUsers();

@@ -19,8 +19,10 @@ $pageSize = (int) ($_GET['pageSize'] ?? 10);
 if ($pageSize < 1) {
     $pageSize = 10;
 }
-if ($pageSize > 100) {
-    $pageSize = 100;
+// ?excludeStudents=1: everyone but students, for the per-department cards on users.html.
+$excludeStudents = ($_GET['excludeStudents'] ?? '') === '1';
+if ($pageSize > ($excludeStudents ? 500 : 100)) {
+    $pageSize = $excludeStudents ? 500 : 100;
 }
 
 $departmentId = null;
@@ -36,6 +38,13 @@ if (!actorManagesAllUsers($actor)) {
     $departmentId = $ownDept;
     $roleAllowlist = DEAN_MANAGEABLE_ROLES;
     $alwaysInclude = $actor['uid'];
+}
+
+if ($excludeStudents) {
+    $roleAllowlist = array_values(array_filter(
+        $roleAllowlist ?? USER_ROLES,
+        static fn(string $r): bool => $r !== 'Student'
+    ));
 }
 
 $result = fetchManagedUsers(

@@ -7,10 +7,10 @@
       { href: "faculty-schedule.html", label: "Faculty schedule" },
       { href: "attendance-faculty.html", label: "My attendance" },
     ],
+    // One page for students: these links scroll to its sections.
     Student: [
-      { href: "app.html", label: "Dashboard" },
-      { href: "student-schedule.html", label: "Student schedule" },
-      { href: "student-blocks.html", label: "Blocking status" },
+      { href: "student-schedule.html#overview", label: "Enrollment status", icon: "evaluation.html" },
+      { href: "student-schedule.html#timetable", label: "Student schedule", icon: "student-schedule.html" },
     ],
     Dean: [
       { href: "app.html", label: "Dashboard" },
@@ -31,8 +31,9 @@
     HR: [
       { href: "app.html", label: "Dashboard" },
       { href: "users.html", label: "Users" },
+      { href: "departments.html", label: "Departments" },
       { href: "attendance-hr.html", label: "Attendance review" },
-      { href: "blocking.html", label: "Blocking list" },
+      { href: "faculty-schedule-hr.html", label: "Faculty schedule" },
     ],
     ProgramHead: [
       { href: "app.html", label: "Dashboard" },
@@ -76,10 +77,11 @@
     moon: '<path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   };
-  ICONS["faculty-schedule.html"] = ICONS["student-schedule.html"] = ICONS["irregular-schedule.html"] = ICONS.calendar;
+  ICONS["faculty-schedule.html"] = ICONS["faculty-schedule-hr.html"] = ICONS["student-schedule.html"] = ICONS["irregular-schedule.html"] = ICONS.calendar;
   ICONS["attendance-faculty.html"] = ICONS["attendance-hr.html"] = ICONS["evaluation.html"] = ICONS.check;
   ICONS["users.html"] = ICONS["programhead-users.html"] = ICONS.users;
-  ICONS["blocking.html"] = ICONS["student-blocks.html"] = ICONS.block;
+  ICONS["blocking.html"] = ICONS.block;
+  ICONS["departments.html"] = '<path d="M3 21h18"/><path d="M4 21V9l8-5 8 5v12"/><path d="M9 21v-6h6v6"/>';
 
   function icon(name) {
     return (
@@ -178,14 +180,15 @@
     "evaluation.html": ["Evaluation", "Evaluate students before they enroll for the term."],
     "faculty-schedule-dean.html": ["Faculty schedule", "Each faculty member's weekly classes and teaching load."],
     "faculty-schedule.html": ["Faculty schedule", "Your weekly teaching schedule."],
+    "faculty-schedule-hr.html": ["Faculty schedule", "Faculty with classes this term, by department, with each person's timetable and subjects."],
     "irregular-schedule.html": ["Irregular schedule", "Custom schedules for irregular students."],
     "programhead-users.html": ["Students & faculty", "Students and faculty in your department."],
     "rooms.html": ["Rooms", "Rooms, their capacity and any restrictions."],
     "schedules.html": ["Timetable builder", "Build and adjust class meetings on the weekly grid."],
+    "departments.html": ["Departments", "Add, rename or switch off the departments of the school."],
     "settings.html": ["System settings", "The active term and other system-wide options."],
-    "student-blocks.html": ["Blocking status", "Whether anything is holding your enrollment."],
     "student-schedule-dean.html": ["Class blocks", "Class block schedules for the current term."],
-    "student-schedule.html": ["Student schedule", "Your class schedule for the term."],
+    "student-schedule.html": ["My schedule", "Your enrollment status, weekly timetable and subjects for the term."],
     "subjects.html": ["Block subjects", "Subjects for each class block, with population and instructors."],
     "tbf-schedule-dean.html": ["TBF (unassigned)", "Class meetings that still have no instructor."],
     "users.html": ["Users", "Accounts and roles across ScheduleGuard."],
@@ -479,7 +482,13 @@
           );
         }
 
-        const active = page === link.href ? " is-active" : "";
+        // A link to a section of this page ("page.html#id"): the first one starts
+        // highlighted; the page itself moves the highlight as it scrolls.
+        const sectionOfPage = link.href.indexOf("#") > 0 && link.href.split("#")[0] === page;
+        const firstSection = sectionOfPage && links.findIndex(function (l) {
+          return l.href && l.href.split("#")[0] === page;
+        }) === index;
+        const active = page === link.href || firstSection ? " is-active" : "";
         return (
           '<a class="drawer-link' +
           active +

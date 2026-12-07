@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="favicon.svg?v=sg-a" type="image/svg+xml" />
+    <title>Departments — ScheduleGuard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="css/app.css?v=fsh-1" />
+    <script src="js/theme-boot.js"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div>
+          <h1>ScheduleGuard</h1>
+          <div class="meta">Departments · <span id="user-label">…</span></div>
+        </div>
+        <div class="topbar-actions">
+          <button id="logout-btn" class="btn btn-secondary" type="button">Sign out</button>
+        </div>
+      </header>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Departments</h2>
+            <p class="panel-sub">
+              Add a department, rename one, or switch it off. An inactive department keeps all
+              its users, subjects and records, but is hidden from department lists such as
+              Attendance review.
+            </p>
+          </div>
+          <div class="count-chip"><span id="active-count">0</span> active of <span id="dept-count">0</span></div>
+        </div>
+
+        <form id="add-form" class="filter-bar">
+          <label class="grow">
+            New department
+            <input id="new-name" name="name" type="text" maxlength="150" placeholder="e.g. College of Nursing" autocomplete="off" />
+          </label>
+          <button class="btn" type="submit" style="width: auto; min-width: 150px">Add department</button>
+        </form>
+
+        <div id="dept-alert" class="alert alert-error" role="alert"></div>
+        <div id="dept-success" class="alert alert-success" role="status"></div>
+
+        <div id="dept-cards" class="dpt-cards"></div>
+        <p id="dept-empty" class="empty-state" hidden>No departments yet. Add the first one above.</p>
+      </section>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script src="js/shell.js?v=fsh-1"></script>
+    <script src="js/attendance-common.js"></script>
+    <script src="js/departments.js?v=dept-1"></script>
+  </body>
+</html>
