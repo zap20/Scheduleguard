@@ -341,13 +341,22 @@ CREATE TABLE attendanceRecord (
   uid VARCHAR(36) NOT NULL,
   scheduleId VARCHAR(36) NOT NULL,
   checkerId VARCHAR(36) NOT NULL,
-  status ENUM('Present', 'Late', 'WrongRoom', 'NoSchedule', 'Absent') NOT NULL,
+  status ENUM('Present', 'Late', 'WrongRoom', 'NoSchedule', 'Absent', 'EarlyOut', 'NotVisited') NOT NULL,
+  -- NotVisited = the checker did not visit this class (0 counted minutes; blocks auto-absent).
+  -- In = arrival scan, Out = leaving scan. An Out scan more than 15 minutes
+  -- before class end is EarlyOut (minutes from scan to end are counted).
+  scanType ENUM('In', 'Out') NOT NULL DEFAULT 'In',
   isOffline TINYINT(1) NOT NULL DEFAULT 0,
+  -- 1 = Absent created by the server: the faculty member was scanned in a later
+  -- class that day and this earlier, ended class had no scan. A real scan replaces it.
+  isAutoAbsent TINYINT(1) NOT NULL DEFAULT 0,
   timestamp DATETIME NOT NULL,
   syncedAt DATETIME NULL,
   -- Checker mobile sync idempotency (nullable for web/seed rows).
   clientLocalId VARCHAR(36) NULL,
   deviceMeta VARCHAR(500) NULL,
+  -- Checker's reason, required for NotVisited (why the class was not visited).
+  remarks VARCHAR(255) NULL,
   -- Countable late/absent hours use schedule.startTime/endTime + ATTENDANCE_GRACE_MINUTES
   -- (default 20). Scan within grace → 0 late. Scan after grace → late from class start
   -- (e.g. 07:35 → 35 min). Absent/NoSchedule → full class duration.
@@ -355,6 +364,7 @@ CREATE TABLE attendanceRecord (
   UNIQUE KEY uq_attendance_client_local_id (clientLocalId),
   KEY idx_attendance_schedule (scheduleId),
   KEY idx_attendance_checker (checkerId),
+  KEY idx_attendance_schedule_scan (scheduleId, scanType, timestamp),
   CONSTRAINT fk_attendance_schedule
     FOREIGN KEY (scheduleId) REFERENCES schedule (uid)
     ON UPDATE CASCADE

@@ -1753,3 +1753,24 @@ html[data-theme="dark"] .dean-page .command-parse-card .btn-secondary {
   font-weight: 700;
   cursor: pointer;
 }
+
+
+.dean-page .status-earlyout {
+  background: rgba(124, 58, 237, 0.14);
+  color: #6d28d9;
+}
+
+.dean-page .status-missing {
+  background: rgba(71, 85, 105, 0.12);
+  color: #475569;
+}
+
+.dean-page .status-notvisited {
+  background: rgba(3, 105, 161, 0.12);
+  color: #0369a1;
+}
+
+.dean-page .status-absent {
+  background: rgba(180, 35, 24, 0.12);
+  color: #b42318;
+}

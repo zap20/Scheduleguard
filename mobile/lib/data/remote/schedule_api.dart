@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../../core/attendance_colors.dart';
 import '../../core/http_client.dart';
 import '../../core/result.dart';
 import 'api_paths.dart';
@@ -45,6 +46,66 @@ class ScheduleApi {
       }
       final data = body['data'] as Map? ?? {};
       final list = (data['faculty'] as List?) ?? const [];
+      return Success(
+        list
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList(),
+      );
+    } on DioException catch (e) {
+      return Failure(_dioMessage(e));
+    }
+  }
+
+  /// This week's attendance color per class (schedule uid → color key:
+  /// Present, Late, Absent, EarlyOut, MissingOut). Classes with no scan are
+  /// left out.
+  Future<Result<Map<String, String>>> fetchWeekAttendance() async {
+    try {
+      final res = await _http.get(ApiPaths.attendanceWeek);
+      final body = res.data;
+      if (body is! Map || body['success'] != true) {
+        return Failure(
+          (body is Map ? body['error'] : null)?.toString() ??
+              'Week attendance failed',
+        );
+      }
+      final data = body['data'] as Map? ?? {};
+      final classes = data['classes'];
+      final out = <String, String>{};
+      if (classes is Map) {
+        classes.forEach((id, raw) {
+          if (raw is! Map) return;
+          final key = AttendanceColors.summaryKey(
+            inStatus: raw['status']?.toString(),
+            outStatus: raw['outStatus']?.toString(),
+            missingTimeOut: raw['missingTimeOut'] == true,
+          );
+          if (key != null) out[id.toString()] = key;
+        });
+      }
+      return Success(out);
+    } on DioException catch (e) {
+      return Failure(_dioMessage(e));
+    }
+  }
+
+  /// Active departments, for the By faculty filter.
+  Future<Result<List<Map<String, dynamic>>>> listDepartments() async {
+    try {
+      final res = await _http.get(
+        ApiPaths.departmentsIndex,
+        query: {'active': '1'},
+      );
+      final body = res.data;
+      if (body is! Map || body['success'] != true) {
+        return Failure(
+          (body is Map ? body['error'] : null)?.toString() ??
+              'Department list failed',
+        );
+      }
+      final data = body['data'] as Map? ?? {};
+      final list = (data['departments'] as List?) ?? const [];
       return Success(
         list
             .whereType<Map>()

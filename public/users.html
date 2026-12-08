@@ -11,7 +11,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=fsh-1" />
+    <link rel="stylesheet" href="css/app.css?v=tog-1" />
     <link rel="stylesheet" href="css/dean.css?v=dean-16" />
     <script src="js/theme-boot.js"></script>
   </head>
@@ -49,6 +49,14 @@
           <label class="grow">
             Search
             <input id="dept-user-q" type="search" placeholder="Name, email, or ID (2020-001)" autocomplete="off" />
+          </label>
+          <label>
+            Faculty type
+            <select id="dept-user-emp">
+              <option value="">Everyone</option>
+              <option value="Regular">Full-time faculty</option>
+              <option value="PartTime">Part-time faculty</option>
+            </select>
           </label>
         </div>
 
@@ -179,6 +187,6 @@
     <script src="js/api.js"></script>
     <script src="js/shell.js?v=fsh-1"></script>
     <script src="js/attendance-common.js"></script>
-    <script src="js/users.js?v=du-3"></script>
+    <script src="js/users.js?v=du-6"></script>
   </body>
 </html>

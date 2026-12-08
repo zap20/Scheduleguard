@@ -2227,13 +2227,15 @@
       return;
     }
 
-    pendingSelectedOfferingKeys = [];
+    // Start with the system's conflict-free choice already ticked, so it shows on
+    // the week grid right away; untick or tick others to change the plan.
+    pendingSelectedOfferingKeys = suggestedKeys.map(function (k) { return String(k); });
     if (confirmBtn) confirmBtn.textContent = "Confirm & assign selected";
 
     previewEl.innerHTML =
       '<div id="load-preview-grid" class="load-preview-grid"></div>' +
       '<div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.6rem">' +
-      '<p class="panel-sub" style="margin:0;flex:1"><strong>Add another load</strong> — this faculty already has a schedule. Check the extra offering(s) to assign.</p>' +
+      '<p class="panel-sub" style="margin:0;flex:1"><strong>Add another load</strong> — this faculty already has a schedule. The suggested offering(s) are ticked and shown on the week grid; change the ticks to adjust.</p>' +
       '<label style="display:flex;align-items:center;gap:0.4rem;font-size:0.88rem;margin:0">' +
       "Filter subject&nbsp;" +
       '<input id="offerings-subject-filter" type="search" autocomplete="off" ' +

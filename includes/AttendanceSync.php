@@ -9,9 +9,13 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/Term.php';
+require_once __DIR__ . '/Attendance.php';
 
-/** @var list<string> */
-const ATTENDANCE_SYNC_STATUSES = ['Present', 'Late', 'WrongRoom', 'NoSchedule', 'Absent'];
+/** Statuses a checker can pick for a time-in scan. Out scans get theirs from the server. */
+const ATTENDANCE_SYNC_STATUSES = ['Present', 'Late', 'WrongRoom', 'NoSchedule', 'Absent', 'NotVisited'];
+
+/** Statuses that record no time in by the faculty member (one-tap marks). */
+const ATTENDANCE_NO_SHOW_STATUSES = ['Absent', 'NotVisited'];
 
 /**
  * @param array<string,mixed> $raw
@@ -19,17 +23,37 @@ const ATTENDANCE_SYNC_STATUSES = ['Present', 'Late', 'WrongRoom', 'NoSchedule', 
  */
 function normalizeAttendanceSyncPayload(array $raw): array
 {
+    $deviceMeta = isset($raw['device_meta']) || isset($raw['deviceMeta'])
+        ? trim((string) ($raw['device_meta'] ?? $raw['deviceMeta'] ?? ''))
+        : null;
+    // Reason the checker gave (required for NotVisited). The phone sends it as
+    // device_meta {"reason": "..."}; a top-level "remarks" also works.
+    $remarks = trim((string) ($raw['remarks'] ?? ''));
+    if ($remarks === '' && $deviceMeta !== null && $deviceMeta !== '') {
+        $meta = json_decode($deviceMeta, true);
+        if (is_array($meta) && isset($meta['reason'])) {
+            $remarks = trim((string) $meta['reason']);
+        }
+    }
+    if (function_exists('mb_substr')) {
+        $remarks = mb_substr($remarks, 0, 255);
+    } else {
+        $remarks = substr($remarks, 0, 255);
+    }
+
     return [
+        'remarks' => $remarks,
         'local_id' => trim((string) ($raw['local_id'] ?? $raw['localId'] ?? '')),
         'faculty_id' => trim((string) ($raw['faculty_id'] ?? $raw['facultyId'] ?? '')),
         'class_block_id' => trim((string) ($raw['class_block_id'] ?? $raw['classBlockId'] ?? '')),
         'schedule_id' => trim((string) ($raw['schedule_id'] ?? $raw['scheduleId'] ?? '')),
         'checker_id' => trim((string) ($raw['checker_id'] ?? $raw['checkerId'] ?? '')),
         'status' => trim((string) ($raw['status'] ?? '')),
+        'scan_type' => strcasecmp(trim((string) ($raw['scan_type'] ?? $raw['scanType'] ?? 'In')), 'Out') === 0
+            ? 'Out'
+            : 'In',
         'recorded_at' => trim((string) ($raw['recorded_at'] ?? $raw['recordedAt'] ?? '')),
-        'device_meta' => isset($raw['device_meta']) || isset($raw['deviceMeta'])
-            ? trim((string) ($raw['device_meta'] ?? $raw['deviceMeta'] ?? ''))
-            : null,
+        'device_meta' => $deviceMeta,
     ];
 }
 
@@ -39,21 +63,16 @@ function normalizeAttendanceTimestamp(string $recordedAt): ?string
         return null;
     }
 
-    // Accept ISO-8601 and MySQL datetime.
-    $normalized = str_replace('T', ' ', $recordedAt);
-    $normalized = preg_replace('/Z$/', '', $normalized) ?? $normalized;
-    $normalized = preg_replace('/[+-]\d{2}:\d{2}$/', '', $normalized) ?? $normalized;
-    $normalized = trim($normalized);
-
-    $ts = strtotime($normalized);
-    if ($ts === false) {
-        $ts = strtotime($recordedAt);
-    }
-    if ($ts === false) {
+    // Accept ISO-8601 (with Z or an offset, e.g. from the phone) and MySQL datetime.
+    // Times with a zone are converted to the app timezone; times without one are
+    // already local.
+    try {
+        $dt = new DateTimeImmutable(trim($recordedAt));
+    } catch (Exception $e) {
         return null;
     }
 
-    return date('Y-m-d H:i:s', $ts);
+    return $dt->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s');
 }
 
 function facultyExistsForSync(string $facultyId): bool
@@ -126,14 +145,148 @@ function attendanceSyncResult(
     string $localId,
     ?string $serverId,
     string $status,
-    ?string $message = null
+    ?string $message = null,
+    ?string $scanType = null,
+    ?string $attendanceStatus = null
 ): array {
-    return [
+    $result = [
         'local_id' => $localId,
         'server_id' => $serverId,
         'status' => $status,
         'message' => $message,
     ];
+    if ($scanType !== null) {
+        $result['scan_type'] = $scanType;
+        $result['attendance_status'] = $attendanceStatus;
+    }
+    return $result;
+}
+
+/**
+ * The scan of this type already saved for one class meeting on one date, if any.
+ */
+function findScanForScheduleDate(string $scheduleId, string $scanType, string $timestampMysql): ?string
+{
+    $stmt = db()->prepare(
+        'SELECT uid FROM attendanceRecord
+         WHERE scheduleId = :scheduleId
+           AND scanType = :scanType
+           AND DATE(timestamp) = DATE(:ts)
+         ORDER BY timestamp ASC
+         LIMIT 1'
+    );
+    $stmt->execute([
+        ':scheduleId' => $scheduleId,
+        ':scanType' => $scanType,
+        ':ts' => $timestampMysql,
+    ]);
+    $uid = $stmt->fetchColumn();
+    return $uid ? (string) $uid : null;
+}
+
+/**
+ * Auto-marked Absent row for this class on the scan's date, if any.
+ */
+function findAutoAbsentForScheduleDate(string $scheduleId, string $timestampMysql): ?string
+{
+    $stmt = db()->prepare(
+        'SELECT uid FROM attendanceRecord
+         WHERE scheduleId = :scheduleId
+           AND isAutoAbsent = 1
+           AND DATE(timestamp) = DATE(:ts)
+         LIMIT 1'
+    );
+    $stmt->execute([':scheduleId' => $scheduleId, ':ts' => $timestampMysql]);
+    $uid = $stmt->fetchColumn();
+    return $uid ? (string) $uid : null;
+}
+
+/**
+ * The faculty member was scanned for $scheduleId, so they were on campus. Any of
+ * their earlier classes that day that has ended with no scan at all is marked
+ * Absent (isAutoAbsent = 1). Later classes are left alone.
+ *
+ * @return int number of classes marked absent
+ */
+function autoMarkEarlierAbsences(
+    string $facultyId,
+    string $scheduleId,
+    string $timestampMysql,
+    string $checkerId
+): int {
+    $date = substr($timestampMysql, 0, 10);
+    if ($date < attendanceAutoAbsentSince()) {
+        return 0;
+    }
+
+    $sched = db()->prepare(
+        'SELECT startTime, academicYear, semester FROM schedule WHERE uid = :uid LIMIT 1'
+    );
+    $sched->execute([':uid' => $scheduleId]);
+    $scanned = $sched->fetch();
+    if (!$scanned) {
+        return 0;
+    }
+
+    $dayTs = strtotime($date);
+    if ($dayTs === false) {
+        return 0;
+    }
+
+    $earlier = db()->prepare(
+        "SELECT uid, startTime, endTime FROM schedule
+         WHERE facultyId = :facultyId
+           AND uid <> :scheduleId
+           AND day = :day
+           AND LOWER(status) = 'confirmed'
+           AND academicYear = :academicYear
+           AND semester = :semester
+           AND endTime <= :scannedStart
+         ORDER BY startTime ASC"
+    );
+    $earlier->execute([
+        ':facultyId' => $facultyId,
+        ':scheduleId' => $scheduleId,
+        ':day' => date('l', $dayTs),
+        ':academicYear' => $scanned['academicYear'],
+        ':semester' => $scanned['semester'],
+        ':scannedStart' => $scanned['startTime'],
+    ]);
+
+    $hasScan = db()->prepare(
+        'SELECT 1 FROM attendanceRecord
+         WHERE scheduleId = :scheduleId AND DATE(timestamp) = :date
+         LIMIT 1'
+    );
+    $insert = db()->prepare(
+        "INSERT INTO attendanceRecord
+           (uid, scheduleId, checkerId, status, scanType, isOffline, isAutoAbsent, timestamp, syncedAt, clientLocalId, deviceMeta)
+         VALUES
+           (:uid, :scheduleId, :checkerId, 'Absent', 'In', 0, 1, :timestamp, NOW(), NULL, :deviceMeta)"
+    );
+
+    $now = date('Y-m-d H:i:s');
+    $marked = 0;
+    foreach ($earlier->fetchAll() as $class) {
+        $end = $date . ' ' . substr((string) $class['endTime'], 0, 8);
+        if ($end > $now) {
+            continue; // not over yet
+        }
+        $hasScan->execute([':scheduleId' => $class['uid'], ':date' => $date]);
+        if ($hasScan->fetchColumn()) {
+            continue;
+        }
+        $insert->execute([
+            ':uid' => generateUid(),
+            ':scheduleId' => $class['uid'],
+            ':checkerId' => $checkerId,
+            ':timestamp' => $date . ' ' . substr((string) $class['startTime'], 0, 8),
+            ':deviceMeta' => 'auto-absent: scanned later in class ' . $scheduleId,
+        ]);
+        $marked++;
+    }
+
+    return $marked;
 }
 
 /**
@@ -183,12 +336,21 @@ function syncOneAttendanceRecord(array $raw, string $authCheckerId): array
         );
     }
 
-    if (!in_array($row['status'], ATTENDANCE_SYNC_STATUSES, true)) {
+    if ($row['scan_type'] === 'In' && !in_array($row['status'], ATTENDANCE_SYNC_STATUSES, true)) {
         return attendanceSyncResult(
             $localId,
             null,
             'error',
             'Invalid status'
+        );
+    }
+
+    if ($row['status'] === 'NotVisited' && mb_strlen($row['remarks']) < 5) {
+        return attendanceSyncResult(
+            $localId,
+            null,
+            'error',
+            'A reason (at least 5 characters) is required for Not visited'
         );
     }
 
@@ -271,6 +433,62 @@ function syncOneAttendanceRecord(array $raw, string $authCheckerId): array
         }
     }
 
+    // Time in / time out. A second "In" for the same class on the same day
+    // (for example from another checker's phone) is the time out.
+    $scanType = $row['scan_type'];
+    $status = $row['status'];
+
+    // A real scan replaces an absence the server marked automatically.
+    $autoAbsentUid = findAutoAbsentForScheduleDate($scheduleId, $timestamp);
+    if ($autoAbsentUid !== null) {
+        db()->prepare('DELETE FROM attendanceRecord WHERE uid = :uid')
+            ->execute([':uid' => $autoAbsentUid]);
+    }
+
+    $existingIn = findScanForScheduleDate($scheduleId, 'In', $timestamp);
+    if ($existingIn !== null && $scanType === 'In'
+        && !in_array($status, ATTENDANCE_NO_SHOW_STATUSES, true)) {
+        // The faculty member arrived after being marked Absent / Not visited
+        // (e.g. the checker came early): the real time in replaces the mark.
+        $inStatus = db()->prepare('SELECT status FROM attendanceRecord WHERE uid = :uid');
+        $inStatus->execute([':uid' => $existingIn]);
+        if (in_array((string) $inStatus->fetchColumn(), ATTENDANCE_NO_SHOW_STATUSES, true)) {
+            db()->prepare('DELETE FROM attendanceRecord WHERE uid = :uid')
+                ->execute([':uid' => $existingIn]);
+            $existingIn = null;
+        }
+    }
+    if ($scanType === 'In' && in_array($status, ATTENDANCE_NO_SHOW_STATUSES, true) && $existingIn !== null) {
+        // "Mark absent" / "Did not visit" must not overwrite a time in from another phone.
+        return attendanceSyncResult(
+            $localId,
+            $existingIn,
+            'duplicate',
+            'This class already has a time in today',
+            'In',
+            null
+        );
+    }
+    if ($scanType === 'In' && $existingIn !== null) {
+        $scanType = 'Out';
+    }
+    if ($scanType === 'Out') {
+        $existingOut = findScanForScheduleDate($scheduleId, 'Out', $timestamp);
+        if ($existingOut !== null) {
+            return attendanceSyncResult(
+                $localId,
+                $existingOut,
+                'duplicate',
+                'Time out already recorded for this class today',
+                'Out',
+                null
+            );
+        }
+        $endStmt = db()->prepare('SELECT endTime FROM schedule WHERE uid = :uid LIMIT 1');
+        $endStmt->execute([':uid' => $scheduleId]);
+        $status = attendanceOutStatus((string) $endStmt->fetchColumn(), $timestamp);
+    }
+
     $serverId = generateUid();
     $deviceMeta = $row['device_meta'];
     if ($deviceMeta === '') {
@@ -283,18 +501,20 @@ function syncOneAttendanceRecord(array $raw, string $authCheckerId): array
     try {
         $stmt = db()->prepare(
             'INSERT INTO attendanceRecord
-               (uid, scheduleId, checkerId, status, isOffline, timestamp, syncedAt, clientLocalId, deviceMeta)
+               (uid, scheduleId, checkerId, status, scanType, isOffline, isAutoAbsent, timestamp, syncedAt, clientLocalId, deviceMeta, remarks)
              VALUES
-               (:uid, :scheduleId, :checkerId, :status, 1, :timestamp, NOW(), :clientLocalId, :deviceMeta)'
+               (:uid, :scheduleId, :checkerId, :status, :scanType, 1, 0, :timestamp, NOW(), :clientLocalId, :deviceMeta, :remarks)'
         );
         $stmt->execute([
             ':uid' => $serverId,
             ':scheduleId' => $scheduleId,
             ':checkerId' => $authCheckerId,
-            ':status' => $row['status'],
+            ':status' => $status,
+            ':scanType' => $scanType,
             ':timestamp' => $timestamp,
             ':clientLocalId' => $localId,
             ':deviceMeta' => $deviceMeta,
+            ':remarks' => $row['remarks'] !== '' ? $row['remarks'] : null,
         ]);
     } catch (PDOException $e) {
         // Race: another request inserted the same clientLocalId.
@@ -320,7 +540,16 @@ function syncOneAttendanceRecord(array $raw, string $authCheckerId): array
         );
     }
 
-    return attendanceSyncResult($localId, $serverId, 'created', null);
+    if (!in_array($status, ATTENDANCE_NO_SHOW_STATUSES, true)) {
+        try {
+            autoMarkEarlierAbsences($row['faculty_id'], $scheduleId, $timestamp, $authCheckerId);
+        } catch (Throwable $e) {
+            // Never fail the scan itself because of auto-marking.
+            error_log('autoMarkEarlierAbsences: ' . $e->getMessage());
+        }
+    }
+
+    return attendanceSyncResult($localId, $serverId, 'created', null, $scanType, $status);
 }
 
 /**

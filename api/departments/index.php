@@ -13,7 +13,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     jsonError('Method not allowed.', 405);
 }
 
-requireRoles(['HR', 'Dean', 'ProgramHead']);
+requireRoles(['HR', 'Dean', 'ProgramHead', 'Checker']);
 
 // ?active=1 → only Active departments (Manage departments can switch one off).
 $activeOnly = ($_GET['active'] ?? '') === '1';

@@ -9,7 +9,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     jsonError('Method not allowed.', 405);
 }
 
-$user = requireRoles(['Dean', 'ProgramHead', 'HR']);
+$user = requireRoles(['Dean', 'ProgramHead', 'HR', 'Checker']);
 
 $sql = "SELECT uid, firstName, lastName, email, schoolId, departmentId, employmentType
      FROM userProfile

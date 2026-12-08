@@ -32,6 +32,7 @@ class AttendanceRepository {
     required String classBlockId,
     required String checkerId,
     required String status,
+    String scanType = AppConstants.scanIn,
     String? deviceMeta,
     DateTime? recordedAt,
   }) async {
@@ -40,7 +41,14 @@ class AttendanceRepository {
         'facultyId, classBlockId, and checkerId are required',
       );
     }
-    if (!AppConstants.attendanceStatuses.contains(status)) {
+    final isOut = scanType == AppConstants.scanOut;
+    final allowed = isOut
+        ? const ['Present', AppConstants.statusEarlyOut]
+        : const [
+            ...AppConstants.attendanceStatuses,
+            AppConstants.statusNotVisited,
+          ];
+    if (!allowed.contains(status)) {
       return Failure('Invalid status: $status');
     }
 
@@ -51,6 +59,7 @@ class AttendanceRepository {
       classBlockId: classBlockId,
       checkerId: checkerId,
       status: status,
+      scanType: isOut ? AppConstants.scanOut : AppConstants.scanIn,
       recordedAt: (recordedAt ?? DateTime.now()).toUtc().toIso8601String(),
       deviceMeta: deviceMeta,
       syncStatus: AppConstants.syncPending,
@@ -65,6 +74,37 @@ class AttendanceRepository {
 
   Future<AttendanceRecord?> latestForClassBlock(String classBlockId) =>
       _dao.latestForClassBlock(classBlockId);
+
+  /// Start of the device's today, as a UTC ISO string (how recorded_at is stored).
+  static String startOfTodayUtcIso([DateTime? now]) {
+    final n = now ?? DateTime.now();
+    return DateTime(n.year, n.month, n.day).toUtc().toIso8601String();
+  }
+
+  /// Today's scans for one class meeting on this phone, oldest first.
+  Future<List<AttendanceRecord>> todaysScans(String classBlockId) =>
+      _dao.scansForBlockSince(classBlockId, startOfTodayUtcIso());
+
+  /// Meetings this faculty member timed in to today with no time out yet.
+  Future<List<String>> openTimeInBlocksToday(String facultyId) =>
+      _dao.openTimeInBlocks(facultyId, startOfTodayUtcIso());
+
+  /// Status for a time out at [at]: EarlyOut when more than the grace before
+  /// [endTime] ("HH:MM"), otherwise Present. Also returns the minutes early.
+  static ({String status, int minutesEarly}) timeOutStatus(
+    String endTime,
+    DateTime at,
+  ) {
+    final parts = endTime.trim().split(':');
+    final h = parts.isNotEmpty ? int.tryParse(parts[0]) : null;
+    final m = parts.length > 1 ? int.tryParse(parts[1]) : null;
+    if (h == null || m == null) return (status: 'Present', minutesEarly: 0);
+    final early = (h * 60 + m) - (at.hour * 60 + at.minute);
+    if (early > AppConstants.earlyOutGraceMinutes) {
+      return (status: AppConstants.statusEarlyOut, minutesEarly: early);
+    }
+    return (status: 'Present', minutesEarly: early > 0 ? early : 0);
+  }
 
   Future<bool> get hasConnectivity async {
     final result = await _connectivity.checkConnectivity();

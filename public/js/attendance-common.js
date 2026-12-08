@@ -7,6 +7,9 @@
     WrongRoom: "status-wrong",
     NoSchedule: "status-none",
     Absent: "status-absent",
+    EarlyOut: "status-earlyout",
+    MissingOut: "status-missing",
+    NotVisited: "status-notvisited",
   };
 
   const STATUS_LABEL = {
@@ -15,7 +18,94 @@
     Absent: "Absent",
     WrongRoom: "Wrong room (warning)",
     NoSchedule: "No schedule (warning)",
+    EarlyOut: "Early out",
+    MissingOut: "Missing time out",
+    NotVisited: "Not visited",
   };
+
+  // Same colors as the badges; shown above every attendance table.
+  const LEGEND = [
+    ["Present", "On time (time in), or time out within 15 min of class end"],
+    ["Late", "Timed in after the 20-min grace"],
+    ["Absent", "Did not come to class"],
+    ["EarlyOut", "Timed out more than 15 min before class end"],
+    ["MissingOut", "Timed in, but no time out after class (warning)"],
+    ["NotVisited", "Checker did not visit this class (not counted)"],
+  ];
+
+  function legendHtml() {
+    return (
+      '<div class="att-legend" role="note" aria-label="Status colors">' +
+      LEGEND.map(function (item) {
+        return (
+          '<span class="att-legend__item" title="' +
+          escapeHtml(item[1]) +
+          '">' +
+          statusBadge(item[0]) +
+          '<span class="att-legend__text">' +
+          escapeHtml(item[1]) +
+          "</span></span>"
+        );
+      }).join("") +
+      "</div>"
+    );
+  }
+
+  function ensureLegend(tbody) {
+    const table = tbody.closest("table");
+    if (!table) return;
+    const host = table.parentElement && table.parentElement.classList.contains("table-wrap")
+      ? table.parentElement
+      : table;
+    if (host.previousElementSibling && host.previousElementSibling.classList.contains("att-legend")) {
+      return;
+    }
+    host.insertAdjacentHTML("beforebegin", legendHtml());
+  }
+
+  function clockOf(value) {
+    if (!value) return "";
+    const d = new Date(String(value).replace(" ", "T"));
+    if (Number.isNaN(d.getTime())) return String(value);
+    return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  }
+
+  /** Time in / time out cell for a paired row. */
+  function formatScans(row) {
+    const inAt = row.timeIn !== undefined ? row.timeIn : row.timestamp;
+    const outAt = row.timeOut || null;
+    const day = formatTimestamp(inAt || outAt).replace(/,?\s*\d{1,2}:\d{2}.*$/, "");
+    const lines = [];
+    lines.push('<div class="cell-muted">' + escapeHtml(day) + "</div>");
+    // Absent / Not visited are marks, not arrivals: no time in to show.
+    const noShow = row.status === "Absent" || row.status === "NotVisited";
+    lines.push(
+      '<div><span class="scan-tag">In</span> ' +
+        (inAt && !noShow ? escapeHtml(clockOf(inAt)) : "—") +
+        "</div>"
+    );
+    lines.push(
+      '<div><span class="scan-tag">Out</span> ' + (outAt ? escapeHtml(clockOf(outAt)) : "—") + "</div>"
+    );
+    return lines.join("");
+  }
+
+  /** Arrival badge, plus early-out / missing-time-out badges. */
+  function statusCell(row) {
+    let html = row.timeIn === null ? "" : statusBadge(row.status);
+    if (row.outStatus === "EarlyOut") html += " " + statusBadge("EarlyOut");
+    if (row.missingTimeOut) html += " " + statusBadge("MissingOut");
+    if (row.timeIn === null) html += ' <span class="cell-muted">time out only</span>';
+    if (row.remarks) {
+      html +=
+        '<div class="cell-muted att-remarks">Reason: ' + escapeHtml(row.remarks) + "</div>";
+    }
+    if (row.autoAbsent) {
+      html +=
+        ' <span class="scan-tag" title="Marked absent by the system: no scan for this class, but the faculty member was scanned in a later class that day.">Auto</span>';
+    }
+    return html;
+  }
 
   /**
    * Refresh the signed-in user from the server (role/status are never trusted
@@ -77,10 +167,12 @@
     if (!counted) return "—";
     const late = Number(counted.lateMinutes) || 0;
     const absent = Number(counted.absentMinutes) || 0;
-    if (late <= 0 && absent <= 0) return "0";
+    const early = Number(counted.earlyOutMinutes) || 0;
+    if (late <= 0 && absent <= 0 && early <= 0) return "0";
     const parts = [];
     if (absent > 0) parts.push(absent + "m abs");
     if (late > 0) parts.push(late + "m late");
+    if (early > 0) parts.push(early + "m early out");
     return parts.join(" · ");
   }
 
@@ -99,6 +191,7 @@
     const countEl = document.getElementById("result-count");
 
     if (!tbody) return;
+    ensureLegend(tbody);
 
     if (countEl) {
       countEl.textContent = String(records.length);
@@ -137,10 +230,10 @@
           escapeHtml(row.schedule.expectedLabel) +
           "</td>" +
           "<td>" +
-          escapeHtml(formatTimestamp(row.timestamp)) +
+          formatScans(row) +
           "</td>" +
           "<td>" +
-          statusBadge(row.status) +
+          statusCell(row) +
           (row.isOffline ? '<span class="offline-tag">offline</span>' : "") +
           "</td>" +
           "<td>" +
@@ -148,6 +241,9 @@
           "</td>" +
           "<td>" +
           escapeHtml(row.checker.fullName) +
+          (row.outChecker && row.outChecker.uid !== row.checker.uid
+            ? '<div class="cell-muted">Out: ' + escapeHtml(row.outChecker.fullName) + "</div>"
+            : "") +
           "</td>" +
           "</tr>"
         );
@@ -190,5 +286,7 @@
     loadDepartments,
     bindLogout,
     formatTimestamp,
+    statusBadge,
+    legendHtml,
   };
 })(window);

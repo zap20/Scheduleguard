@@ -45,10 +45,18 @@
     return ((parts[0] || "").charAt(0) + (parts.length > 1 ? parts[parts.length - 1].charAt(0) : "")).toUpperCase();
   }
 
-  function statusBadge(status) {
-    const active = String(status).toLowerCase() === "active";
-    const cls = active ? "status-present" : "status-none";
-    return '<span class="status-badge ' + cls + '">' + escapeHtml(status) + "</span>";
+  // Active / Inactive as a switch. You can't switch off your own account.
+  function statusToggle(u) {
+    const on = u.status === "Active";
+    const self = currentUser && u.uid === currentUser.uid;
+    return (
+      '<label class="du-status"' + (self ? ' title="You cannot deactivate your own account."' : "") + ">" +
+      '<input type="checkbox" role="switch" class="fac-switch" data-status-uid="' + escapeHtml(u.uid) + '"' +
+      (on ? " checked" : "") + (self ? " disabled" : "") +
+      ' aria-label="' + escapeHtml(u.fullName) + ' active" />' +
+      '<span class="dpt-badge' + (on ? "" : " dpt-badge--off") + '">' + (on ? "Active" : "Inactive") + "</span>" +
+      "</label>"
+    );
   }
 
   function roleDetails(row) {
@@ -117,15 +125,11 @@
   let departments = [];
 
   function actionsHtml(row) {
-    const canDeactivate = row.status === "Active" && currentUser && row.uid !== currentUser.uid;
     return (
       (row.role === "Faculty" && row.schoolId
         ? '<button type="button" class="btn btn-secondary btn-small" data-qr="' + escapeHtml(row.uid) + '">QR</button>'
         : "") +
-      '<button type="button" class="btn btn-secondary btn-small" data-edit="' + escapeHtml(row.uid) + '">Edit</button>' +
-      (canDeactivate
-        ? '<button type="button" class="btn btn-small" data-deactivate="' + escapeHtml(row.uid) + '">Deactivate</button>'
-        : "")
+      '<button type="button" class="btn btn-secondary btn-small" data-edit="' + escapeHtml(row.uid) + '">Edit</button>'
     );
   }
 
@@ -133,8 +137,8 @@
     container.querySelectorAll("[data-edit]").forEach(function (btn) {
       btn.addEventListener("click", function () { openEdit(btn.getAttribute("data-edit")); });
     });
-    container.querySelectorAll("[data-deactivate]").forEach(function (btn) {
-      btn.addEventListener("click", function () { deactivateUser(btn.getAttribute("data-deactivate")); });
+    container.querySelectorAll("[data-status-uid]").forEach(function (box) {
+      box.addEventListener("change", function () { setUserStatus(box); });
     });
     container.querySelectorAll("[data-qr]").forEach(function (btn) {
       btn.addEventListener("click", function () { openFacultyQr(btn.getAttribute("data-qr")); });
@@ -147,8 +151,24 @@
   let deptOrder = [];
   let selectedDept = null;
   let searchQ = "";
+  let empFilter = "";
+
+  // Full-time / part-time filter: only faculty of that employment type.
+  function matchesEmployment(u) {
+    if (!empFilter) return true;
+    if (u.role !== "Faculty") return false;
+    return (u.employmentType === "PartTime" ? "PartTime" : "Regular") === empFilter;
+  }
+
+  function filterLabel() {
+    const bits = [];
+    if (empFilter) bits.push(empFilter === "PartTime" ? "part-time faculty" : "full-time faculty");
+    if (searchQ) bits.push("matching “" + searchEl.value.trim() + "”");
+    return bits.join(" ");
+  }
 
   function matches(u) {
+    if (!matchesEmployment(u)) return false;
     if (!searchQ) return true;
     return [u.fullName, u.email, u.schoolId].some(function (v) {
       return String(v || "").toLowerCase().indexOf(searchQ) !== -1;
@@ -164,7 +184,7 @@
       '<span class="du-row__id">' + escapeHtml(u.schoolId || "—") + "</span>" +
       '<span class="role-pill role-pill--' + escapeHtml(String(u.role || "").toLowerCase()) + '">' +
       escapeHtml(ROLE_LABEL[u.role] || u.role) + "</span>" +
-      statusBadge(u.status) +
+      statusToggle(u) +
       '<span class="du-row__actions">' + actionsHtml(u) + "</span>" +
       "</li>"
     );
@@ -174,7 +194,8 @@
     const wrap = document.getElementById("dept-users");
     const hits = {};
     deptOrder.forEach(function (d) { hits[d.uid] = deptGroups[d.uid].filter(matches); });
-    const visible = deptOrder.filter(function (d) { return !searchQ || hits[d.uid].length; });
+    const filtering = !!(searchQ || empFilter);
+    const visible = deptOrder.filter(function (d) { return !filtering || hits[d.uid].length; });
     if (selectedDept === null || !visible.some(function (d) { return d.uid === selectedDept; })) {
       selectedDept = visible.length ? visible[0].uid : null;
     }
@@ -208,12 +229,12 @@
     const panel = document.getElementById("dept-user-list");
     const dept = visible.find(function (d) { return d.uid === selectedDept; });
     none.hidden = true;
-    panel.hidden = !dept && !searchQ;
+    panel.hidden = !dept && !filtering;
     if (!dept) {
-      document.getElementById("dept-user-title").textContent = searchQ ? "No matches" : "";
+      document.getElementById("dept-user-title").textContent = filtering ? "No matches" : "";
       document.getElementById("dept-user-rows").innerHTML = "";
-      if (searchQ) {
-        none.textContent = "No staff or faculty match “" + searchEl.value.trim() + "”.";
+      if (filtering) {
+        none.textContent = "No " + (empFilter ? filterLabel() : "staff or faculty " + filterLabel()) + ".";
         none.hidden = false;
       }
       return;
@@ -224,7 +245,7 @@
     });
     document.getElementById("dept-user-title").textContent =
       dept.name + " · " + list.length + (list.length === 1 ? " person" : " people") +
-      (searchQ ? " matching “" + searchEl.value.trim() + "”" : "");
+      (filtering ? " · " + filterLabel() : "");
     const rows = document.getElementById("dept-user-rows");
     rows.innerHTML = list.map(userRowHtml).join("");
     bindActions(rows);
@@ -366,33 +387,43 @@
     openModal(false);
   }
 
-  async function deactivateUser(uid) {
+  async function setUserStatus(box) {
+    const uid = box.getAttribute("data-status-uid");
     const row = usersById[uid];
     if (!row) return;
+    const status = box.checked ? "Active" : "Inactive";
     if (
+      status === "Inactive" &&
       !window.confirm(
-        "Deactivate " +
-          row.fullName +
-          "? Historical records stay intact; they will not be able to sign in."
+        "Deactivate " + row.fullName + "? Historical records stay intact; they will not be able to sign in."
       )
     ) {
+      box.checked = true;
       return;
     }
     hideMessages();
+    box.disabled = true;
     try {
-      await Api.api("/users/deactivate.php", {
+      await Api.api("/users/update.php", {
         method: "POST",
-        body: JSON.stringify({ uid: uid }),
+        body: JSON.stringify({ uid: uid, status: status }),
       });
-      showSuccess("User deactivated.");
+      showSuccess(row.fullName + (status === "Active" ? " is active again." : " is now inactive."));
       await loadUsers();
     } catch (err) {
-      showError(err.message || "Deactivate failed.");
+      box.checked = !box.checked;
+      box.disabled = false;
+      showError(err.message || "Unable to change the status.");
     }
   }
 
   searchEl.addEventListener("input", function () {
     searchQ = searchEl.value.trim().toLowerCase();
+    renderDeptUsers();
+  });
+
+  document.getElementById("dept-user-emp").addEventListener("change", function (e) {
+    empFilter = e.target.value;
     renderDeptUsers();
   });
 

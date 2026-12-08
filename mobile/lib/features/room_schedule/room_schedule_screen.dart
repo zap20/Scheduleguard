@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../app_scope.dart';
 import '../../core/result.dart';
 import '../../data/remote/schedule_api.dart';
+import '../schedule/mark_class_dialog.dart';
+import '../schedule/overlap_pages.dart';
 import '../schedule/schedule_detail_view.dart';
 import '../schedule/schedule_pick_card.dart';
 
@@ -30,6 +32,14 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
   String? _detailKind;
   String? _detailId;
   String _facultyQuery = '';
+  List<Map<String, dynamic>> _departments = [];
+  /// This week's attendance color per schedule uid (empty if it can't load).
+  Map<String, String> _attendance = const {};
+
+  /// Marks saved on this phone from the grid (shown before they sync).
+  final Map<String, String> _marked = {};
+  /// Selected department uid; '' is every department.
+  String _deptFilter = '';
   bool _loading = true;
   String? _error;
 
@@ -51,6 +61,8 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
     final roomsRes = await api.listRooms();
     final schedRes = await api.listFacultySchedules();
     final facultyRes = await api.listFaculty();
+    final deptRes = await api.listDepartments();
+    final weekRes = await api.fetchWeekAttendance();
     if (!mounted) return;
     if (roomsRes is Failure<List<Map<String, dynamic>>>) {
       setState(() {
@@ -72,12 +84,39 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
       _faculty = facultyRes is Success<List<Map<String, dynamic>>>
           ? facultyRes.data
           : const [];
+      _departments = deptRes is Success<List<Map<String, dynamic>>>
+          ? deptRes.data
+          : const [];
+      _attendance = weekRes is Success<Map<String, String>>
+          ? weekRes.data
+          : const {};
       _loading = false;
     });
   }
 
+  Future<void> _onTapMeetings(List<Map<String, dynamic>> meetings) async {
+    final saved = await showMarkClassDialog(
+      context,
+      meetings: meetings,
+      attendance: {..._attendance, ..._marked},
+    );
+    if (saved == null || !mounted) return;
+    setState(() => _marked[saved.key] = saved.value);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Saved: ${saved.value == 'Absent' ? 'Absent' : 'Not visited'} · pending sync',
+        ),
+      ),
+    );
+  }
+
   String _roomLabel(Map<String, dynamic> r) {
-    final label = (r['label'] ?? '').toString().trim();
+    // "Campus / GYM" reads as just "GYM", like the web.
+    final label = (r['label'] ?? '')
+        .toString()
+        .trim()
+        .replaceFirst(RegExp(r'^Campus\s*/\s*', caseSensitive: false), '');
     if (label.isNotEmpty) return label;
     final b = (r['building'] ?? '').toString();
     final n = (r['name'] ?? '').toString();
@@ -122,6 +161,35 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
     return 'Faculty';
   }
 
+  String _facultyDept(String id) {
+    for (final f in _faculty) {
+      if ((f['uid'] ?? '').toString() == id) {
+        return (f['departmentId'] ?? '').toString();
+      }
+    }
+    return '';
+  }
+
+  String _deptName(String uid) {
+    for (final d in _departments) {
+      if ((d['uid'] ?? '').toString() == uid) {
+        return (d['name'] ?? '').toString();
+      }
+    }
+    return '';
+  }
+
+  /// Departments that have at least one faculty member, by name.
+  List<Map<String, dynamic>> _deptOptions() {
+    final used = _faculty
+        .map((f) => (f['departmentId'] ?? '').toString())
+        .where((d) => d.isNotEmpty)
+        .toSet();
+    return _departments
+        .where((d) => used.contains((d['uid'] ?? '').toString()))
+        .toList();
+  }
+
   String _employmentLabel(String id) {
     for (final f in _faculty) {
       if ((f['uid'] ?? '').toString() == id) {
@@ -136,13 +204,16 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
   Widget _cards() {
     if (_mode == _BrowseMode.room) {
       final groups = <String, List<Map<String, dynamic>>>{
+        'SHARED': [],
         'LECTURE': [],
         'LAB': [],
         'OTHER': [],
       };
       for (final room in _rooms) {
         final type = _roomType(room);
-        if (type == 'LAB') {
+        if (roomAllowsOverlap(room)) {
+          groups['SHARED']!.add(room);
+        } else if (type == 'LAB') {
           groups['LAB']!.add(room);
         } else if (type == 'LECTURE') {
           groups['LECTURE']!.add(room);
@@ -150,8 +221,9 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
           groups['OTHER']!.add(room);
         }
       }
-      const order = ['LECTURE', 'LAB', 'OTHER'];
+      const order = ['SHARED', 'LECTURE', 'LAB', 'OTHER'];
       const labels = {
+        'SHARED': 'Campus gym and shared venues',
         'LECTURE': 'Lecture rooms',
         'LAB': 'Lab rooms',
         'OTHER': 'Other rooms',
@@ -168,11 +240,15 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
               final rows = _meetingsForRoom(id);
               final type = _roomType(room);
               final free = rows.isEmpty ? ' · free' : '';
+              final shared = roomAllowsOverlap(room);
+              final pageCount =
+                  shared ? partitionMeetingsIntoPages(rows).length : 1;
+              final meetings =
+                  '${rows.length} meeting${rows.length == 1 ? '' : 's'}';
               return SchedulePickCard(
-                eyebrow: '$type$free',
+                eyebrow: shared ? 'Shared venue$free' : '$type$free',
                 title: _roomLabel(room),
-                stat:
-                    '${rows.length} meeting${rows.length == 1 ? '' : 's'}',
+                stat: pageCount > 1 ? '${rows.length} mtgs · $pageCount pages' : meetings,
                 onTap: () => setState(() {
                   _detailKind = 'room';
                   _detailId = id;
@@ -204,14 +280,19 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
       ..sort((a, b) =>
           _facultyName(a, byFaculty[a]!).compareTo(_facultyName(b, byFaculty[b]!)));
     final cards = ids.where((id) {
+      if (_deptFilter.isNotEmpty && _facultyDept(id) != _deptFilter) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return _facultyName(id, byFaculty[id]!).toLowerCase().contains(q);
     }).map((id) {
       final rows = byFaculty[id]!;
       final emp = _employmentLabel(id);
+      final dept = _deptFilter.isEmpty ? _deptName(_facultyDept(id)) : '';
+      final kind = emp.isEmpty ? 'Faculty' : emp;
       final eyebrow = rows.isEmpty
           ? 'No meetings this term'
-          : (emp.isEmpty ? 'Faculty' : emp);
+          : (dept.isEmpty ? kind : '$dept · $kind');
       return SchedulePickCard(
         eyebrow: eyebrow,
         title: _facultyName(id, rows),
@@ -225,10 +306,15 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
       );
     }).toList();
     return GroupedScheduleCardList(
-      emptyLabel: 'No faculty to browse.',
+      emptyLabel: _deptFilter.isEmpty
+          ? 'No faculty to browse.'
+          : 'No faculty in ${_deptName(_deptFilter)}.',
       sections: [
         if (cards.isNotEmpty)
-          GroupedScheduleSection(label: 'Faculty', children: cards),
+          GroupedScheduleSection(
+            label: _deptFilter.isEmpty ? 'Faculty' : _deptName(_deptFilter),
+            children: cards,
+          ),
       ],
     );
   }
@@ -270,7 +356,18 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
       } else {
         title = _facultyName(_detailId!, rows);
       }
+      Map<String, dynamic>? pagedRoom;
+      if (_detailKind == 'room') {
+        for (final r in _rooms) {
+          if ((r['uid'] ?? '').toString() == _detailId) pagedRoom = r;
+        }
+      }
       return ScheduleDetailView(
+        pagedRoom: pagedRoom,
+        attendance: {..._attendance, ..._marked},
+        onTapMeetings: AppScope.of(context).authRepository.currentUser?.isChecker == true
+            ? _onTapMeetings
+            : null,
         title: title,
         subtitle: '${rows.length} meeting${rows.length == 1 ? '' : 's'}',
         meetings: rows,
@@ -316,6 +413,35 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
                 isDense: true,
               ),
               onChanged: (value) => setState(() => _facultyQuery = value),
+            ),
+          ),
+        if (_mode == _BrowseMode.faculty && _deptOptions().length > 1)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: DropdownButtonFormField<String>(
+              initialValue: _deptFilter,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Department',
+                prefixIcon: Icon(Icons.apartment_outlined),
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: [
+                const DropdownMenuItem(
+                  value: '',
+                  child: Text('All departments'),
+                ),
+                for (final d in _deptOptions())
+                  DropdownMenuItem(
+                    value: (d['uid'] ?? '').toString(),
+                    child: Text(
+                      (d['name'] ?? '').toString(),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (value) => setState(() => _deptFilter = value ?? ''),
             ),
           ),
         if (_error != null)

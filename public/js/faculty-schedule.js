@@ -123,11 +123,16 @@
     };
   }
 
+  /** Room with its building ("CL 01"); roomLabel is built by the server. */
+  function roomText(row) {
+    return (row.roomLabel || row.roomName || "").trim();
+  }
+
   function toGridBlocks(rows) {
     return rows.map(function (row) {
       const parts = [row.subjectCode];
       if (row.blockName) parts.push(row.blockName);
-      const room = (row.roomName || row.roomLabel || "").trim();
+      const room = roomText(row);
       if (room) parts.push(room);
       return {
         day: row.day,
@@ -203,7 +208,7 @@
             escapeHtml(row.endTime) +
             "</td>" +
             "<td>" +
-            escapeHtml(row.roomLabel) +
+            escapeHtml(roomText(row)) +
             "</td>" +
             "</tr>"
           );

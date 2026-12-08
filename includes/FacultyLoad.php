@@ -215,10 +215,12 @@ function computeDepartmentHiringRecommendation(?string $departmentId): array
     $faculty = listActiveFacultyForDepartment($departmentId);
 
     $availableCapacity = 0.0;
+    $assignedLoad = 0.0;
     $noLoadFaculty = [];
     foreach ($faculty as $fac) {
         $current = currentFacultyLoadForTerm((string) $fac['uid'], $academicYear, $semester);
         $load = (float) ($current['load'] ?? 0);
+        $assignedLoad += $load;
         $minLoad = (float) ($fac['minLoad'] ?? facultyMinLoadForEmploymentType(
             (string) ($fac['employmentType'] ?? 'Regular')
         ));
@@ -239,6 +241,9 @@ function computeDepartmentHiringRecommendation(?string $departmentId): array
     $fullTimeNeeded = (int) floor(($remainingAfterExisting / $regularMin) + 1e-9);
     $leftover = $remainingAfterExisting - ($fullTimeNeeded * $regularMin);
     $partTimeNeeded = $leftover > 0.001 ? 1 : 0;
+
+    $cut = recommendFacultyCuts($noLoadFaculty, $availableCapacity - $remainingLoad, $remainingLoad + $assignedLoad);
+    $open = recommendClassOpenings($departmentId, $cut['surplusLoad']);
 
     $summaryParts = [];
     $summaryParts[] = sprintf('Remaining unassigned load: %.2f', $remainingLoad);
@@ -277,8 +282,122 @@ function computeDepartmentHiringRecommendation(?string $departmentId): array
         'fullTimeHiresRecommended' => $fullTimeNeeded,
         'partTimeHiresRecommended' => $partTimeNeeded,
         'totalHiresRecommended' => $fullTimeNeeded + $partTimeNeeded,
+        'surplusLoad' => $cut['surplusLoad'],
+        'partTimeCutRecommended' => $cut['partTime'],
+        'fullTimeCutRecommended' => $cut['fullTime'],
+        'cutRecommendation' => $cut['text'],
+        'openBlocksRecommended' => $open['blocks'],
+        'openSubjectsRecommended' => $open['subjects'],
+        'loadPerBlock' => $open['loadPerBlock'],
+        'loadPerSubject' => $open['loadPerSubject'],
+        'openRecommendation' => $open['text'],
         'summary' => implode(' ', $summaryParts),
     ];
+}
+
+/**
+ * The other way to use spare faculty: how many more class blocks, or single
+ * subject classes (one subject for one block), would give the spare load out.
+ * Sizes come from this term's classes in the department: its total load over
+ * its class blocks, and over its subject classes.
+ *
+ * @return array{blocks:int,subjects:int,loadPerBlock:float,loadPerSubject:float,text:string}
+ */
+function recommendClassOpenings(string $departmentId, float $surplusLoad): array
+{
+    $result = ['blocks' => 0, 'subjects' => 0, 'loadPerBlock' => 0.0, 'loadPerSubject' => 0.0, 'text' => ''];
+    if ($surplusLoad <= 0.001) {
+        return $result;
+    }
+
+    $rows = fetchDeanFacultySchedules(null, null, $departmentId);
+    $computed = computeFacultyTeachingLoad($rows);
+    $load = (float) ($computed['load'] ?? 0);
+    $offerings = (int) ($computed['offeringCount'] ?? 0);
+    $blocks = [];
+    foreach ($rows as $row) {
+        $id = (string) ($row['classBlockId'] ?? '');
+        if ($id !== '') {
+            $blocks[$id] = true;
+        }
+    }
+    if ($load <= 0.001 || $offerings === 0 || !$blocks) {
+        return $result;
+    }
+
+    $perBlock = $load / count($blocks);
+    $perSubject = $load / $offerings;
+    $result['loadPerBlock'] = round($perBlock, 2);
+    $result['loadPerSubject'] = round($perSubject, 2);
+    $result['blocks'] = (int) ceil($surplusLoad / $perBlock - 1e-9);
+    $result['subjects'] = (int) ceil($surplusLoad / $perSubject - 1e-9);
+    $result['text'] = sprintf(
+        'To give that load to current faculty instead, open %d more class block%s (about %s loads each) or %d more subject class%s (about %s loads each), if there are students for them.',
+        $result['blocks'],
+        $result['blocks'] === 1 ? '' : 's',
+        rtrim(rtrim(number_format($perBlock, 2), '0'), '.'),
+        $result['subjects'],
+        $result['subjects'] === 1 ? '' : 'es',
+        rtrim(rtrim(number_format($perSubject, 2), '0'), '.')
+    );
+
+    return $result;
+}
+
+/**
+ * The opposite of hiring: when current faculty could take more load than the
+ * department's classes need, how many faculty with no load would stay without
+ * a full load. Part-time faculty are cut first, then full-time; one is counted
+ * only when the spare load covers their whole minimum.
+ *
+ * @param list<array<string,mixed>> $noLoadFaculty faculty with no load this term (with minLoad, employmentType)
+ * @param float $surplusLoad capacity left after every TBF class is given out
+ * @param float $departmentLoad all class load of the department this term (TBF + assigned)
+ * @return array{surplusLoad:float,partTime:int,fullTime:int,text:string}
+ */
+function recommendFacultyCuts(array $noLoadFaculty, float $surplusLoad, float $departmentLoad): array
+{
+    $surplusLoad = max(0.0, $surplusLoad);
+    $result = ['surplusLoad' => round($surplusLoad, 2), 'partTime' => 0, 'fullTime' => 0, 'text' => ''];
+
+    // No classes yet (schedules not generated): nothing to compare against.
+    if ($departmentLoad <= 0.001 || $surplusLoad <= 0.001) {
+        return $result;
+    }
+
+    $left = $surplusLoad;
+    foreach (['PartTime', 'Regular'] as $type) {
+        foreach ($noLoadFaculty as $fac) {
+            $isPartTime = (string) ($fac['employmentType'] ?? 'Regular') === 'PartTime';
+            if ($isPartTime !== ($type === 'PartTime')) {
+                continue;
+            }
+            $min = (float) ($fac['minLoad'] ?? 0);
+            if ($min <= 0 || $min > $left + 1e-9) {
+                continue;
+            }
+            $left -= $min;
+            $result[$isPartTime ? 'partTime' : 'fullTime']++;
+        }
+    }
+
+    $bits = [];
+    if ($result['partTime'] > 0) {
+        $bits[] = sprintf('%d part-time', $result['partTime']);
+    }
+    if ($result['fullTime'] > 0) {
+        $bits[] = sprintf('%d full-time', $result['fullTime']);
+    }
+    if ($bits) {
+        $result['text'] = sprintf(
+            'Classes are short by %s load%s. Cut %s faculty (no load this term), or give them designations or subjects from other departments.',
+            rtrim(rtrim(number_format($surplusLoad, 2), '0'), '.'),
+            abs($surplusLoad - 1) < 0.001 ? '' : 's',
+            implode(' and ', $bits)
+        );
+    }
+
+    return $result;
 }
 
 /**
@@ -297,8 +416,12 @@ function buildHiringAnalytics(array $departments): array
     $partTimeHires = [];
     $totalHires = [];
     $noLoadFacultyCount = [];
+    $partTimeCuts = [];
+    $fullTimeCuts = [];
 
     foreach ($departments as $row) {
+        $partTimeCuts[] = (int) ($row['partTimeCutRecommended'] ?? 0);
+        $fullTimeCuts[] = (int) ($row['fullTimeCutRecommended'] ?? 0);
         $labels[] = (string) ($row['departmentName'] ?? 'Department');
         $remainingTbfLoad[] = (float) ($row['remainingTbfLoad'] ?? 0);
         $existingCapacity[] = (float) ($row['availableFromExistingFaculty'] ?? 0);
@@ -326,6 +449,10 @@ function buildHiringAnalytics(array $departments): array
             'partTimeHires' => array_sum($partTimeHires),
             'totalHires' => array_sum($totalHires),
             'noLoadFacultyCount' => array_sum($noLoadFacultyCount),
+            'partTimeCuts' => array_sum($partTimeCuts),
+            'openBlocks' => array_sum(array_map(static fn(array $r): int => (int) ($r['openBlocksRecommended'] ?? 0), $departments)),
+            'openSubjects' => array_sum(array_map(static fn(array $r): int => (int) ($r['openSubjectsRecommended'] ?? 0), $departments)),
+            'fullTimeCuts' => array_sum($fullTimeCuts),
         ],
     ];
 }
@@ -791,6 +918,23 @@ function parseFacultyLoadCommand(string $raw): array
  *
  * @return list<array<string,mixed>>
  */
+/**
+ * Whether faculty of this department may be given this subject as load.
+ * A MINOR is taught by the department it serves (GE subjects serve GENED), so
+ * only that department's faculty get it, even when another department owns
+ * it. A MAJOR goes to its owner (or the department it serves).
+ */
+function subjectLoadableByDepartment(array $subject, string $departmentId): bool
+{
+    $owner = (string) ($subject['departmentId'] ?? '');
+    $serves = (string) ($subject['servingDepartmentId'] ?? '');
+    if (strtoupper((string) ($subject['subjectType'] ?? 'MAJOR')) === 'MINOR' && $serves !== '') {
+        return $serves === $departmentId;
+    }
+
+    return $owner === $departmentId || $serves === $departmentId;
+}
+
 function findSubjectsByCodeForLoad(string $code, ?string $departmentId = null): array
 {
     $code = strtoupper(trim($code));
@@ -809,7 +953,11 @@ function findSubjectsByCodeForLoad(string $code, ?string $departmentId = null): 
     $stmt->execute($params);
     $out = [];
     foreach ($stmt->fetchAll() as $row) {
-        $out[] = mapSubjectRow($row);
+        $subject = mapSubjectRow($row);
+        if ($departmentId !== null && $departmentId !== '' && !subjectLoadableByDepartment($subject, $departmentId)) {
+            continue;
+        }
+        $out[] = $subject;
     }
 
     return $out;
@@ -2119,9 +2267,7 @@ function inventoryTbfOfferingsForFaculty(
         if ($subject === null) {
             continue;
         }
-        $owner = (string) ($subject['departmentId'] ?? '');
-        $serves = (string) ($subject['servingDepartmentId'] ?? '');
-        if ($owner !== $departmentId && $serves !== $departmentId) {
+        if (!subjectLoadableByDepartment($subject, $departmentId)) {
             continue;
         }
         foreach (listTbfSubjectOfferings((string) $sid, $academicYear, $semester) as $offering) {
@@ -2380,9 +2526,7 @@ function listAvailableSubjectsForFacultyLoad(
             continue;
         }
         // Prefer subjects owned by / serving this department.
-        $owner = (string) ($subject['departmentId'] ?? '');
-        $serves = (string) ($subject['servingDepartmentId'] ?? '');
-        if ($owner !== $departmentId && $serves !== $departmentId) {
+        if (!subjectLoadableByDepartment($subject, $departmentId)) {
             continue;
         }
         $out[] = [

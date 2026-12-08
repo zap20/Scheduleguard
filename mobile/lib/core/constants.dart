@@ -22,11 +22,24 @@ class AppConstants {
     'Absent',
   ];
 
+  /// Checker did not visit the class (set from the weekly schedule; not a scan).
+  static const String statusNotVisited = 'NotVisited';
+
+  /// Time in / time out. The first scan of a class today is In, the next is Out.
+  static const String scanIn = 'In';
+  static const String scanOut = 'Out';
+
+  /// Status of a time out more than [earlyOutGraceMinutes] before class end.
+  static const String statusEarlyOut = 'EarlyOut';
+
+  /// A time out within this many minutes of the class end is on time.
+  static const int earlyOutGraceMinutes = 15;
+
   static const String syncPending = 'pending';
   static const String syncSyncing = 'syncing';
   static const String syncSynced = 'synced';
   static const String syncFailed = 'failed';
 
   static const String localDbName = 'scheduleguard_checker.db';
-  static const int localDbVersion = 4;
+  static const int localDbVersion = 5;
 }

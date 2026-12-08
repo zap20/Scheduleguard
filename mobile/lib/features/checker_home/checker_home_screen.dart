@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -5,6 +8,8 @@ import '../../app_scope.dart';
 import '../../core/result.dart';
 import '../../data/models/class_block.dart';
 import '../../data/models/faculty.dart';
+import '../../core/attendance_colors.dart';
+import '../../data/remote/schedule_api.dart';
 import '../../data/repositories/checker_repository.dart';
 import '../attendance_capture/attendance_capture_screen.dart';
 import '../faculty_scan/faculty_scan_screen.dart';
@@ -41,16 +46,34 @@ class _CheckerHomeScreenState extends State<CheckerHomeScreen>
   int _pending = 0;
   bool _loading = true;
   String? _banner;
+  /// Redraws the list each minute so finished classes drop off on their own.
+  Timer? _clock;
+
+  /// Meetings scanned on this phone today and not synced yet.
+  final Set<String> _scannedHere = {};
+
+  /// Meetings scanned on this phone today that already synced. Only used while
+  /// the server's attendance has not loaded (offline); online the server wins.
+  final Set<String> _syncedHere = {};
+  bool _serverLoaded = false;
+
+  /// This week's server attendance by schedule id (scans from any phone).
+  Map<String, String> _serverWeek = {};
+  bool _marking = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadLocal());
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
   void dispose() {
+    _clock?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -73,10 +96,26 @@ class _CheckerHomeScreenState extends State<CheckerHomeScreen>
     final local = await scope.checkerRepository.todaysBlocksLocal();
     final pending = await scope.attendanceDao.pendingCount();
     final facultyMap = await _resolveFaculty(scope, local);
+    final scannedHere = <String>{};
+    final syncedHere = <String>{};
+    for (final b in local) {
+      final scans = await scope.attendanceRepository.todaysScans(b.id);
+      if (scans.any((s) => s.isPendingSync)) {
+        scannedHere.add(b.id);
+      } else if (scans.isNotEmpty) {
+        syncedHere.add(b.id);
+      }
+    }
 
     if (!mounted) return;
     setState(() {
       _blocks = local;
+      _scannedHere
+        ..clear()
+        ..addAll(scannedHere);
+      _syncedHere
+        ..clear()
+        ..addAll(syncedHere);
       _facultyById
         ..clear()
         ..addAll(facultyMap);
@@ -89,6 +128,17 @@ class _CheckerHomeScreenState extends State<CheckerHomeScreen>
       }
     });
     widget.onPendingChanged?.call(pending);
+    unawaited(_loadServerWeek());
+  }
+
+  /// Scans other checkers already synced. Offline, only this phone's scans count.
+  Future<void> _loadServerWeek() async {
+    final res = await ScheduleApi(AppScope.of(context).http).fetchWeekAttendance();
+    if (!mounted || res is! Success<Map<String, String>>) return;
+    setState(() {
+      _serverWeek = res.data;
+      _serverLoaded = true;
+    });
   }
 
   Future<void> _pullCachesThenLocal() async {
@@ -143,11 +193,169 @@ class _CheckerHomeScreenState extends State<CheckerHomeScreen>
     await _loadLocal();
   }
 
+  /// "07:00", "7:00 PM" or "19:00:00" → minutes after midnight.
+  static int? _minutes(String raw) {
+    final m = RegExp(r'^\s*(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?')
+        .firstMatch(raw);
+    if (m == null) return null;
+    var h = int.parse(m.group(1)!);
+    final min = int.parse(m.group(2)!);
+    final ampm = m.group(3)?.toUpperCase();
+    if (ampm == 'PM' && h < 12) h += 12;
+    if (ampm == 'AM' && h == 12) h = 0;
+    return h * 60 + min;
+  }
+
+  /// Classes going on right now: started, and not yet at their end time
+  /// (a class ending at 3:30 is gone at 3:30).
+  List<ClassBlock> _inProgress(DateTime now) {
+    final t = now.hour * 60 + now.minute;
+    return _blocks.where((b) {
+      final start = _minutes(b.startTime);
+      final end = _minutes(b.endTime);
+      if (start == null || end == null) return false;
+      return start <= t && t < end;
+    }).toList();
+  }
+
+  /// Today's classes that have ended with no scan on this phone or on the server.
+  List<ClassBlock> _missed(DateTime now) {
+    final t = now.hour * 60 + now.minute;
+    return _blocks.where((b) {
+      final end = _minutes(b.endTime);
+      if (end == null || end > t) return false;
+      if (b.facultyId == null || b.facultyId!.isEmpty) return false;
+      if (_scannedHere.contains(b.id)) return false;
+      if (!_serverLoaded && _syncedHere.contains(b.id)) return false;
+      if (_serverWeek.containsKey(b.scheduleId ?? b.id)) return false;
+      return true;
+    }).toList()
+      ..sort((a, b) => (_minutes(a.startTime) ?? 0).compareTo(_minutes(b.startTime) ?? 0));
+  }
+
+  static DateTime? _todayAt(String time) {
+    final m = _minutes(time);
+    if (m == null) return null;
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day, m ~/ 60, m % 60);
+  }
+
+  String _facultyName(ClassBlock b) => b.facultyId == null || b.facultyId!.isEmpty
+      ? 'TBF'
+      : (_facultyById[b.facultyId!]?.name ?? b.facultyId!);
+
+  Future<void> _markMissedAbsent(List<ClassBlock> missed) async {
+    final scope = AppScope.of(context);
+    final user = scope.authRepository.currentUser;
+    if (user == null || missed.isEmpty) return;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Mark ${missed.length} absent?'),
+        content: SingleChildScrollView(
+          child: Text(
+            'These classes ended today with no scan:\n\n'
+            '${missed.map((b) => '• ${b.startTime}–${b.endTime} ${_facultyName(b)} · ${b.subject}').join('\n')}'
+            '\n\nA real scan synced later for the same class keeps its time in.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Mark absent'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    setState(() => _marking = true);
+    var saved = 0;
+    for (final b in missed) {
+      final res = await scope.attendanceRepository.capture(
+        facultyId: b.facultyId!,
+        classBlockId: b.id,
+        checkerId: user.uid,
+        status: 'Absent',
+        deviceMeta: jsonEncode({'scan': 'mark_missed_absent'}),
+        // Dated at the class start, like an absence marked from the weekly schedule.
+        recordedAt: _todayAt(b.startTime),
+      );
+      if (res is Success) saved++;
+    }
+    if (!mounted) return;
+    setState(() => _marking = false);
+    await _loadLocal();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$saved marked absent · pending sync')),
+    );
+  }
+
+  Widget _missedSection(List<ClassBlock> missed) {
+    final theme = Theme.of(context);
+    final red = AttendanceColors.absent;
+    return Container(
+      margin: const EdgeInsets.only(top: 8, bottom: 8),
+      decoration: BoxDecoration(
+        color: Color.lerp(theme.colorScheme.surface, red, 0.07),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: red.withValues(alpha: 0.35)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Missed classes · ${missed.length}',
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Ended today with no scan.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            ...missed.map(
+              (b) => Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  '${b.startTime}–${b.endTime} · ${_facultyName(b)} · ${b.displayTitle}',
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AttendanceColors.of('Absent'),
+              ),
+              onPressed: _marking ? null : () => _markMissedAbsent(missed),
+              icon: const Icon(Icons.event_busy),
+              label: Text(
+                _marking ? 'Saving…' : 'Mark ${missed.length} absent',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _body() {
     final user = AppScope.of(context).authRepository.currentUser;
     final deviceNow = DateTime.now();
     final todayLabel = DateFormat.yMMMEd().format(deviceNow);
     final weekday = CheckerRepository.weekdayName(deviceNow);
+    final nowLabel = DateFormat.jm().format(deviceNow);
+    final current = _inProgress(deviceNow);
+    final missed = _loading ? const <ClassBlock>[] : _missed(deviceNow);
 
     return RefreshIndicator(
       onRefresh: _pullCachesThenLocal,
@@ -217,14 +425,19 @@ class _CheckerHomeScreenState extends State<CheckerHomeScreen>
               ),
             ),
           ],
+          if (missed.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            _missedSection(missed),
+          ],
           const SizedBox(height: 24),
           Text(
-            'Today’s meetings (fallback)',
+            'Meetings now · $nowLabel',
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 4),
           Text(
-            'From local cache for this device day. Prefer Scan faculty QR.',
+            'Classes going on right now (${_blocks.length} today in total). '
+            'A class leaves this list when its end time is reached.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 12),
@@ -240,8 +453,13 @@ class _CheckerHomeScreenState extends State<CheckerHomeScreen>
               padding: EdgeInsets.symmetric(vertical: 32),
               child: Text('No class blocks to show for today.'),
             )
+          else if (current.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 32),
+              child: Text('No classes going on at $nowLabel.'),
+            )
           else
-            ..._blocks.map((b) {
+            ...current.map((b) {
               final facultyName = b.facultyId == null || b.facultyId!.isEmpty
                   ? 'TBF'
                   : (_facultyById[b.facultyId!]?.name ?? b.facultyId!);

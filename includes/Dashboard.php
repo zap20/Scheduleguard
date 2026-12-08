@@ -26,7 +26,8 @@ function countAttendanceByStatus(
     $sql = 'SELECT ar.status, COUNT(*) AS cnt
             FROM attendanceRecord ar
             INNER JOIN schedule s ON s.uid = ar.scheduleId
-            WHERE LOWER(s.status) = \'confirmed\'';
+            WHERE LOWER(s.status) = \'confirmed\'
+              AND (ar.scanType = \'In\' OR ar.status = \'EarlyOut\')';
     $params = [];
 
     if ($facultyId !== null && $facultyId !== '') {

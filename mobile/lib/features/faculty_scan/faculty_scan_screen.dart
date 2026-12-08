@@ -77,6 +77,38 @@ class _FacultyScanScreenState extends State<FacultyScanScreen> {
       return;
     }
 
+    // Timed in to a class today and not out yet → this scan is that class's
+    // time out, up to 60 minutes after the class ends (a class nobody timed
+    // out of earlier in the day doesn't take over a later scan).
+    final scope = AppScope.of(context);
+    final openIn = await scope.attendanceRepository
+        .openTimeInBlocksToday(resolved.faculty!.id);
+    String? timeOutBlockId;
+    final now = DateTime.now();
+    final nowMin = now.hour * 60 + now.minute;
+    for (final id in openIn) {
+      final block = await scope.classBlockDao.getById(id);
+      final parts = (block?.endTime ?? '').split(':');
+      final h = parts.isNotEmpty ? int.tryParse(parts[0]) : null;
+      final m = parts.length > 1 ? int.tryParse(parts[1]) : null;
+      if (h != null && m != null && nowMin <= h * 60 + m + 60) {
+        timeOutBlockId = id;
+        break;
+      }
+    }
+    if (!mounted) return;
+    if (timeOutBlockId != null) {
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => AttendanceCaptureScreen(
+            classBlockId: timeOutBlockId!,
+            scannedFacultySchoolId: resolved.schoolId,
+          ),
+        ),
+      );
+      return;
+    }
+
     if (resolved.hasMeeting) {
       await Navigator.of(context).pushReplacement(
         MaterialPageRoute(

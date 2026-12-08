@@ -3594,8 +3594,23 @@ html {
   border-top: 1px solid var(--line);
 }
 
-.du-row.is-off {
+.du-row.is-off .du-row__who,
+.du-row.is-off .du-row__id,
+.du-row.is-off .user-avatar {
   opacity: 0.6;
+}
+
+.du-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 7.5rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.du-status:has(input:disabled) {
+  cursor: not-allowed;
 }
 
 .du-row__who {
@@ -3752,4 +3767,71 @@ html[data-theme="dark"] .fsh-code { filter: brightness(0.9); }
 
 @media print {
   .sidebar, .app-sidebar, .topbar, .fsh-crumbs, #fsh-download { display: none !important; }
+}
+
+
+/* ---------- Attendance: time in / out, legend ---------- */
+
+.status-earlyout {
+  background: rgba(124, 58, 237, 0.14);
+  color: #6d28d9;
+}
+
+.status-missing {
+  background: rgba(71, 85, 105, 0.12);
+  color: #475569;
+  outline: 1px dashed rgba(71, 85, 105, 0.55);
+  outline-offset: -1px;
+}
+
+[data-theme="dark"] .status-earlyout {
+  color: #c4b5fd;
+}
+
+.status-notvisited {
+  background: rgba(3, 105, 161, 0.12);
+  color: #0369a1;
+}
+
+[data-theme="dark"] .status-notvisited {
+  color: #7dd3fc;
+}
+
+[data-theme="dark"] .status-missing {
+  color: #cbd5e1;
+}
+
+.att-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.1rem;
+  margin: 0 0 0.85rem;
+  font-size: 0.82rem;
+}
+
+.att-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.att-legend__text {
+  color: var(--ink-soft);
+}
+
+.scan-tag {
+  display: inline-block;
+  min-width: 2.1em;
+  margin-right: 0.15rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  text-transform: uppercase;
+}
+
+.att-remarks {
+  margin-top: 0.2rem;
+  font-size: 0.78rem;
+  font-style: italic;
+  white-space: normal;
 }

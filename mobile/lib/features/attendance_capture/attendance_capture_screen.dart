@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../app_scope.dart';
 import '../../core/constants.dart';
@@ -8,6 +9,7 @@ import '../../core/result.dart';
 import '../../data/models/attendance_record.dart';
 import '../../data/models/class_block.dart';
 import '../../data/models/faculty.dart';
+import '../../data/repositories/attendance_repository.dart';
 
 /// Offline-only capture. Reads caches + writes `attendance_record` locally.
 /// Never calls the network.
@@ -55,6 +57,18 @@ class _AttendanceCaptureScreenState extends State<AttendanceCaptureScreen> {
   bool _submitting = false;
   String? _error;
 
+  /// In (first scan of this class today) or Out (second scan).
+  String _scanType = AppConstants.scanIn;
+
+  /// Today's time in for this class, when this is the time out.
+  AttendanceRecord? _timeIn;
+
+  /// Today's time out, when both scans are already done.
+  AttendanceRecord? _timeOut;
+
+  bool get _isOut => _scanType == AppConstants.scanOut;
+  bool get _alreadyDone => _timeIn != null && _timeOut != null;
+
   @override
   void initState() {
     super.initState();
@@ -79,16 +93,50 @@ class _AttendanceCaptureScreenState extends State<AttendanceCaptureScreen> {
     if (facultyId != null && facultyId.isNotEmpty) {
       faculty = await scope.facultyDao.getById(facultyId);
     }
+    AttendanceRecord? timeIn;
+    AttendanceRecord? timeOut;
+    if (block != null) {
+      final scans = await scope.attendanceRepository.todaysScans(block.id);
+      for (final r in scans) {
+        if (r.isOut) {
+          timeOut ??= r;
+        } else if (r.status != 'Absent' &&
+            r.status != AppConstants.statusNotVisited) {
+          // A mark (Absent / Not visited) is not an arrival: scanning the
+          // faculty member later is their time in (it replaces the mark).
+          timeIn ??= r;
+        }
+      }
+    }
     if (!mounted) return;
     setState(() {
       _block = block;
       _faculty = faculty;
+      _timeIn = timeIn;
+      _timeOut = timeOut;
+      _scanType = timeIn != null ? AppConstants.scanOut : AppConstants.scanIn;
+      if (_isOut && block != null) {
+        _selectedStatus =
+            AttendanceRepository.timeOutStatus(block.endTime, DateTime.now())
+                .status;
+      }
       _loading = false;
     });
   }
 
+  String _clock(String isoUtc) {
+    final t = DateTime.tryParse(isoUtc);
+    return t == null ? isoUtc : DateFormat.jm().format(t.toLocal());
+  }
+
   Future<void> _submit() async {
     final user = AppScope.of(context).authRepository.currentUser;
+    if (_isOut && _block != null) {
+      // Worked out at the moment of the scan, not when the screen opened.
+      _selectedStatus =
+          AttendanceRepository.timeOutStatus(_block!.endTime, DateTime.now())
+              .status;
+    }
     final status = _selectedStatus;
 
     if (user == null) {
@@ -149,6 +197,7 @@ class _AttendanceCaptureScreenState extends State<AttendanceCaptureScreen> {
           classBlockId: classBlockId,
           checkerId: user.uid,
           status: status,
+          scanType: _scanType,
           deviceMeta: deviceMeta,
         );
 
@@ -170,8 +219,76 @@ class _AttendanceCaptureScreenState extends State<AttendanceCaptureScreen> {
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Saved ${record.status} · pending sync'),
+        content: Text(
+          '${record.isOut ? 'Time out' : 'Time in'} saved · '
+          '${_label(record.status)} · pending sync',
+        ),
         behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  static String _label(String status) => switch (status) {
+        'EarlyOut' => 'Early out',
+        'WrongRoom' => 'Wrong room',
+        'NoSchedule' => 'No schedule',
+        _ => status,
+      };
+
+  Widget _scanTypeBanner(ThemeData theme) {
+    final block = _block!;
+    final String title;
+    final String detail;
+    final Color bg;
+    final IconData icon;
+    if (_alreadyDone) {
+      title = 'Already timed in and out today';
+      detail = 'In ${_clock(_timeIn!.recordedAt)} · '
+          'Out ${_clock(_timeOut!.recordedAt)} (${_label(_timeOut!.status)})';
+      bg = theme.colorScheme.surfaceContainerHighest;
+      icon = Icons.done_all;
+    } else if (_isOut) {
+      final out =
+          AttendanceRepository.timeOutStatus(block.endTime, DateTime.now());
+      final early = out.status == AppConstants.statusEarlyOut;
+      title = early
+          ? 'Time out · Early out (${out.minutesEarly} min before end)'
+          : 'Time out · on time';
+      detail = 'Timed in at ${_clock(_timeIn!.recordedAt)} '
+          '(${_label(_timeIn!.status)}). Class ends ${block.endTime}; '
+          'leaving more than ${AppConstants.earlyOutGraceMinutes} min early '
+          'counts as early out.';
+      bg = early ? const Color(0xFFF3E8FF) : theme.colorScheme.primaryContainer;
+      icon = Icons.logout;
+    } else {
+      title = 'Time in';
+      detail = 'First scan of this class today. Scan again when the '
+          'faculty member leaves to record the time out.';
+      bg = theme.colorScheme.secondaryContainer;
+      icon = Icons.login;
+    }
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 4),
+                  Text(detail, style: theme.textTheme.bodySmall),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -193,14 +310,20 @@ class _AttendanceCaptureScreenState extends State<AttendanceCaptureScreen> {
             (block?.facultyId == null || block!.facultyId!.isEmpty
                 ? 'TBF'
                 : block.facultyId!));
-    final locked = _submitting || _saved != null;
+    final locked = _submitting || _saved != null || _alreadyDone;
     final idDisplay = widget.scannedFacultySchoolId ??
         _faculty?.schoolId ??
         widget.schoolId ??
         '—';
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Record attendance')),
+      appBar: AppBar(
+        title: Text(
+          widget.facultyOnlyNoSchedule
+              ? 'Record attendance'
+              : (_isOut ? 'Record time out' : 'Record time in'),
+        ),
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
@@ -240,6 +363,11 @@ class _AttendanceCaptureScreenState extends State<AttendanceCaptureScreen> {
                     'Saved on this device only. Sync happens later from Sync status.',
                     style: theme.textTheme.bodySmall,
                   ),
+                  if (!widget.facultyOnlyNoSchedule) ...[
+                    const SizedBox(height: 16),
+                    _scanTypeBanner(theme),
+                  ],
+                  if (!_isOut) ...[
                   const SizedBox(height: 20),
                   Text('Status', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 8),
@@ -277,7 +405,7 @@ class _AttendanceCaptureScreenState extends State<AttendanceCaptureScreen> {
                                 ),
                                 const SizedBox(width: 12),
                                 Text(
-                                  status,
+                                  _label(status),
                                   style: theme.textTheme.titleSmall,
                                 ),
                               ],
@@ -287,6 +415,7 @@ class _AttendanceCaptureScreenState extends State<AttendanceCaptureScreen> {
                       ),
                     );
                   }),
+                  ],
                   if (_error != null) ...[
                     const SizedBox(height: 8),
                     Text(
@@ -311,9 +440,10 @@ class _AttendanceCaptureScreenState extends State<AttendanceCaptureScreen> {
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(
-                                'Recorded ${_saved!.status}\n'
-                                'sync_status: ${_saved!.syncStatus}\n'
-                                'recorded_at: ${_saved!.recordedAt}',
+                                '${_saved!.isOut ? 'Time out' : 'Time in'} '
+                                'recorded at ${_clock(_saved!.recordedAt)} · '
+                                '${_label(_saved!.status)}\n'
+                                'Waiting to sync (${_saved!.syncStatus})',
                               ),
                             ),
                           ],
@@ -325,11 +455,22 @@ class _AttendanceCaptureScreenState extends State<AttendanceCaptureScreen> {
                       onPressed: () => Navigator.of(context).pop(true),
                       child: const Text('Done'),
                     ),
+                  ] else if (_alreadyDone) ...[
+                    const SizedBox(height: 20),
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      child: const Text('Back'),
+                    ),
                   ] else ...[
                     const SizedBox(height: 20),
-                    FilledButton(
+                    FilledButton.icon(
                       onPressed: _submitting ? null : _submit,
-                      child: Text(_submitting ? 'Saving…' : 'Submit'),
+                      icon: Icon(_isOut ? Icons.logout : Icons.login),
+                      label: Text(
+                        _submitting
+                            ? 'Saving…'
+                            : (_isOut ? 'Record time out' : 'Record time in'),
+                      ),
                     ),
                   ],
                 ],

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../app_scope.dart';
+import '../../core/attendance_colors.dart';
 import '../../core/result.dart';
 import '../../data/remote/reports_api.dart';
 
@@ -157,11 +159,13 @@ class _AttendanceReportsScreenState extends State<AttendanceReportsScreen>
                               row['absentHours'] ?? row['absentMinutes'];
                           final lateH =
                               row['lateHours'] ?? row['lateMinutes'];
+                          final earlyH = row['earlyOutHours'] ?? 0;
                           return ListTile(
                             leading: CircleAvatar(child: Text('$rank')),
                             title: Text(name),
                             subtitle: Text(
-                              'Absent: $absentH · Late: $lateH',
+                              'Absent: $absentH h · Late: $lateH h · '
+                              'Early out: $earlyH h',
                             ),
                           );
                         },
@@ -194,43 +198,111 @@ class _RecordsList extends StatelessWidget {
   const _RecordsList({required this.records});
   final List<Map<String, dynamic>> records;
 
+  static String _clock(dynamic value) {
+    final raw = (value ?? '').toString();
+    if (raw.isEmpty) return '—';
+    final t = DateTime.tryParse(raw.replaceFirst(' ', 'T'));
+    return t == null ? raw : DateFormat.jm().format(t);
+  }
+
+  static String _day(Map<String, dynamic> r) {
+    final raw = (r['timeIn'] ?? r['timeOut'] ?? r['timestamp'] ?? '').toString();
+    final t = DateTime.tryParse(raw.replaceFirst(' ', 'T'));
+    return t == null ? '' : DateFormat.yMMMEd().format(t);
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (records.isEmpty) {
-      return ListView(
-        children: const [
-          SizedBox(height: 80),
-          Center(child: Text('No attendance records.')),
-        ],
-      );
-    }
+    final theme = Theme.of(context);
     return ListView.separated(
       padding: const EdgeInsets.all(12),
-      itemCount: records.length,
-      separatorBuilder: (_, __) => const Divider(height: 1),
+      itemCount: records.length + 1,
+      separatorBuilder: (_, i) =>
+          i == 0 ? const SizedBox(height: 4) : const Divider(height: 1),
       itemBuilder: (context, i) {
-        final r = records[i];
+        if (i == 0) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const AttendanceLegend(),
+                if (records.isEmpty) ...[
+                  const SizedBox(height: 60),
+                  const Center(child: Text('No attendance records.')),
+                ],
+              ],
+            ),
+          );
+        }
+        final r = records[i - 1];
         final status = (r['status'] ?? '').toString();
-        final ts = (r['timestamp'] ?? '').toString();
+        final hasIn = r.containsKey('timeIn') ? r['timeIn'] != null : true;
+        final outStatus = r['outStatus']?.toString();
+        final missing = r['missingTimeOut'] == true;
+        final auto = r['autoAbsent'] == true;
+        final remarks = (r['remarks'] ?? '').toString().trim();
+        // Absent / Not visited are marks, not arrivals: no time in to show.
+        final noShow = status == 'Absent' || status == 'NotVisited';
         final faculty = (r['faculty'] as Map?) ?? {};
         final schedule = (r['schedule'] as Map?) ?? {};
+        final counted = (r['counted'] as Map?) ?? {};
         final subject = (schedule['subjectCode'] ??
                 schedule['subjectName'] ??
                 schedule['expectedLabel'] ??
                 '')
             .toString();
-        final name =
-            (faculty['fullName'] ?? faculty['name'] ?? '').toString();
-        return ListTile(
-          dense: true,
-          title: Text(status + (name.isEmpty ? '' : ' · $name')),
-          subtitle: Text(
-            [
-              if (subject.isNotEmpty) subject,
-              if (ts.isNotEmpty) ts,
-            ].join('\n'),
+        final name = (faculty['fullName'] ?? faculty['name'] ?? '').toString();
+        final earlyMin = (counted['earlyOutMinutes'] as num?)?.toInt() ?? 0;
+        final lateMin = (counted['lateMinutes'] as num?)?.toInt() ?? 0;
+        final classTime =
+            '${schedule['startTime'] ?? ''}–${schedule['endTime'] ?? ''}';
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                [if (name.isNotEmpty) name, if (subject.isNotEmpty) subject]
+                    .join(' · '),
+                style: theme.textTheme.titleSmall,
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  if (hasIn) AttendanceChip(status, dense: true),
+                  if (outStatus == 'EarlyOut')
+                    const AttendanceChip('EarlyOut', dense: true),
+                  if (missing) const AttendanceChip('MissingOut', dense: true),
+                  if (auto)
+                    Text(
+                      'Auto · scanned in a later class',
+                      style: theme.textTheme.labelSmall,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${_day(r)} · class $classTime\n'
+                'In ${hasIn && !auto && !noShow ? _clock(r['timeIn'] ?? r['timestamp']) : '—'} · '
+                'Out ${_clock(r['timeOut'])}'
+                '${lateMin > 0 ? ' · $lateMin min late' : ''}'
+                '${earlyMin > 0 ? ' · $earlyMin min early out' : ''}',
+                style: theme.textTheme.bodySmall,
+              ),
+              if (remarks.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Reason: $remarks',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ],
+            ],
           ),
-          isThreeLine: subject.isNotEmpty && ts.isNotEmpty,
         );
       },
     );

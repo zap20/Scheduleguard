@@ -224,7 +224,7 @@
     gridEl.innerHTML = window.renderScheduleGrid(
       meetings.map(function (m) {
         const parts = [m.subjectCode, m.facultyName || m.instructor || "TBF"];
-        const room = String(m.roomName || m.roomLabel || "").trim();
+        const room = String(m.roomLabel || m.roomName || "").trim();
         if (room) parts.push(room);
         return { day: m.day, startTime: m.startTime, endTime: m.endTime, label: parts.join(" · ") };
       })

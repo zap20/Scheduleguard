@@ -13,6 +13,7 @@ class AttendanceRecord {
     required this.classBlockId,
     required this.checkerId,
     required this.status,
+    this.scanType = AppConstants.scanIn,
     required this.recordedAt,
     this.deviceMeta,
     this.syncStatus = AppConstants.syncPending,
@@ -25,8 +26,14 @@ class AttendanceRecord {
   final String classBlockId;
   final String checkerId;
 
-  /// Present | Late | WrongRoom | NoSchedule | Absent
+  /// Present | Late | WrongRoom | NoSchedule | Absent (time in);
+  /// Present | EarlyOut (time out)
   final String status;
+
+  /// In (arrival) or Out (leaving).
+  final String scanType;
+
+  bool get isOut => scanType == AppConstants.scanOut;
 
   /// Device timestamp, ISO-8601.
   final String recordedAt;
@@ -47,6 +54,7 @@ class AttendanceRecord {
         'class_block_id': classBlockId,
         'checker_id': checkerId,
         'status': status,
+        'scan_type': scanType,
         'recorded_at': recordedAt,
         'device_meta': deviceMeta,
         'sync_status': syncStatus,
@@ -63,6 +71,7 @@ class AttendanceRecord {
         'schedule_id': classBlockId,
         'checker_id': checkerId,
         'status': status,
+        'scan_type': scanType,
         'recorded_at': recordedAt,
         'device_meta': deviceMeta,
       };
@@ -75,6 +84,7 @@ class AttendanceRecord {
       classBlockId: (map['class_block_id'] ?? '').toString(),
       checkerId: (map['checker_id'] ?? '').toString(),
       status: (map['status'] ?? '').toString(),
+      scanType: (map['scan_type'] ?? AppConstants.scanIn).toString(),
       recordedAt: (map['recorded_at'] ?? '').toString(),
       deviceMeta: map['device_meta']?.toString(),
       syncStatus:

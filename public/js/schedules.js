@@ -197,7 +197,7 @@
     const blocks = list.map(function (row) {
       const parts = [row.subjectCode, instructorLabel(row)];
       if (row.blockName) parts.push(row.blockName);
-      const room = (row.roomName || row.roomLabel || "").trim();
+      const room = (row.roomLabel || row.roomName || "").trim();
       if (room) parts.push(room);
       return {
         day: row.day,

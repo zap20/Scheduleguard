@@ -10,10 +10,12 @@ class ApiPaths {
   static const attendanceOversight = '/attendance/oversight.php';
   static const attendanceReview = '/attendance/review.php';
   static const attendanceMine = '/attendance/mine.php';
+  static const attendanceWeek = '/attendance/week.php';
 
   static const roomsIndex = '/rooms/index.php';
   static const schedulesFacultyView = '/schedules/faculty-view.php';
   static const schedulesStudentView = '/schedules/student-view.php';
   static const studentSchedule = '/student/schedule.php';
   static const facultyIndex = '/faculty/index.php';
+  static const departmentsIndex = '/departments/index.php';
 }

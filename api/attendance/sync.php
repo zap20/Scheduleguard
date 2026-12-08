@@ -38,7 +38,9 @@ if (!is_array($payload)) {
     jsonError('Invalid JSON body.', 400);
 }
 
-if (array_is_list($payload)) {
+// A bare JSON array of records, or { "records": [...] }. (array_is_list is
+// PHP 8.1+; the WAMP server runs 8.0.)
+if ($payload === [] || array_keys($payload) === range(0, count($payload) - 1)) {
     $records = $payload;
 } else {
     $records = $payload['records'] ?? null;

@@ -96,6 +96,42 @@ class AttendanceDao {
     return AttendanceRecord.fromMap(rows.first);
   }
 
+  /// Scans for one class meeting recorded at or after [sinceUtcIso]
+  /// (start of today), oldest first.
+  Future<List<AttendanceRecord>> scansForBlockSince(
+    String classBlockId,
+    String sinceUtcIso,
+  ) async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'attendance_record',
+      where: 'class_block_id = ? AND recorded_at >= ?',
+      whereArgs: [classBlockId, sinceUtcIso],
+      orderBy: 'recorded_at ASC',
+    );
+    return rows.map(AttendanceRecord.fromMap).toList();
+  }
+
+  /// Class meetings this faculty member timed in to since [sinceUtcIso]
+  /// with no time out yet, newest first.
+  Future<List<String>> openTimeInBlocks(
+    String facultyId,
+    String sinceUtcIso,
+  ) async {
+    final db = await _db.database;
+    final rows = await db.rawQuery(
+      'SELECT i.class_block_id AS id FROM attendance_record i '
+      "WHERE i.faculty_id = ? AND i.scan_type = 'In' AND i.recorded_at >= ? "
+      "AND i.status NOT IN ('Absent', 'NotVisited') "
+      'AND NOT EXISTS (SELECT 1 FROM attendance_record o '
+      "WHERE o.class_block_id = i.class_block_id AND o.scan_type = 'Out' "
+      'AND o.recorded_at >= ?) '
+      'ORDER BY i.recorded_at DESC',
+      [facultyId, sinceUtcIso, sinceUtcIso],
+    );
+    return rows.map((r) => (r['id'] ?? '').toString()).toList();
+  }
+
   Future<int> pendingCount() async {
     final db = await _db.database;
     final result = await db.rawQuery(

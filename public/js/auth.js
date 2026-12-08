@@ -4,6 +4,9 @@
   // Used by index.html (landing: choose Student or Staff), login-student.html
   // and login-staff.html. <body data-portal="landing|student|staff">.
   const Api = window.ScheduleGuardApi;
+  // Some app pages (Manage subjects, Rooms, System settings) also load this
+  // file; on those, do nothing, or a signed-in user is sent back to the dashboard.
+  if (!document.body.hasAttribute("data-portal")) return;
   const portal = document.body.getAttribute("data-portal") || "landing";
 
   // Already signed in → straight to the app.

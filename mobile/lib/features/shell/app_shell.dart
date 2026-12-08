@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app_scope.dart';
+import '../../core/brand.dart';
 import '../../data/models/auth_user.dart';
 import '../checker_home/checker_home_screen.dart';
 import '../faculty_scan/faculty_scan_screen.dart';
@@ -177,6 +178,10 @@ class _AppShellState extends State<AppShell> {
                 child: const Icon(Icons.cloud_sync_outlined),
               ),
             ),
+          const Padding(
+            padding: EdgeInsets.only(left: 4, right: 12),
+            child: SchoolLogos(size: 34),
+          ),
         ],
       ),
       drawer: Drawer(
@@ -192,12 +197,32 @@ class _AppShellState extends State<AppShell> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    Text(
-                      'ScheduleGuard',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
+                    Row(
+                      children: [
+                        const LogoBadge(
+                          BrandAssets.scheduleGuard,
+                          size: 44,
+                          label: 'ScheduleGuard',
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'ScheduleGuard',
+                              maxLines: 1,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleLarge
+                                  ?.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                            ),
                           ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 8),
                     Text(

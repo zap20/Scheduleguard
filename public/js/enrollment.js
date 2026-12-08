@@ -600,7 +600,7 @@
         blockScheduleGrid.innerHTML = window.renderScheduleGrid(
           rows.map(function (row) {
             const parts = [row.subjectCode, instructorLabel(row)];
-            const room = (row.roomName || row.roomLabel || "").trim();
+            const room = (row.roomLabel || row.roomName || "").trim();
             if (room) parts.push(room);
             return {
               day: row.day,

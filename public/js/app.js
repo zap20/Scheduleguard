@@ -580,7 +580,10 @@
           statBox("Full-time to hire", totals.fullTimeHires) +
           statBox("Part-time to hire", totals.partTimeHires) +
           statBox("Faculty with no load", totals.noLoadFacultyCount) +
-          "</div></div>",
+          statBox("Part-time to cut", totals.partTimeCuts || 0) +
+          statBox("Full-time to cut", totals.fullTimeCuts || 0) +
+          "</div></div>" +
+          cutNotes((d.hiring && d.hiring.departments) || [], true),
       }) +
       attendanceCard(d, "");
     bindPeriodButtons();
@@ -609,6 +612,37 @@
     );
   }
 
+  // Too many faculty for the classes: who to cut first (part-time, then full-time).
+  // withOpenings (Dean): also say how many blocks or subject classes would use
+  // the spare load instead of cutting anyone.
+  function cutNotes(departments, withOpenings) {
+    const items = [];
+    departments.forEach(function (r) {
+      const name = "<strong>" + escapeHtml(r.departmentName) + ":</strong> ";
+      if (r.cutRecommendation) {
+        items.push('<li class="is-warn"><span>' + name + escapeHtml(r.cutRecommendation) + "</span></li>");
+      }
+      if (withOpenings && r.openRecommendation) {
+        items.push(
+          '<li class="is-info"><span>' + escapeHtml(r.openRecommendation) + "</span>" +
+          link("student-schedule-dean.html", "Class blocks") + "</li>"
+        );
+      }
+    });
+    return items.length ? '<ul class="db-notes db-notes--hr">' + items.join("") + "</ul>" : "";
+  }
+
+  function cutColumn(label, key) {
+    return {
+      label: label,
+      className: "is-num",
+      render: function (r) {
+        const n = Number(r[key]) || 0;
+        return n > 0 ? '<span class="db-text-warn">' + num(n) + "</span>" : "0";
+      },
+    };
+  }
+
   function renderHr(d) {
     const hiring = d.hiring || {};
     const totals = hiringTotals(hiring);
@@ -632,6 +666,7 @@
           statBox("Part-time", totals.partTimeHires) +
           statBox("Faculty with no load", totals.noLoadFacultyCount) +
           "</div>" +
+          cutNotes(departments) +
           (departments.length
             ? table(
                 [
@@ -646,8 +681,10 @@
                       return gap > 0 ? '<span class="db-text-warn">' + num(gap) + "</span>" : "0";
                     },
                   },
-                  numberColumn("Full-time", "fullTimeHiresRecommended"),
-                  numberColumn("Part-time", "partTimeHiresRecommended"),
+                  numberColumn("Hire full-time", "fullTimeHiresRecommended"),
+                  numberColumn("Hire part-time", "partTimeHiresRecommended"),
+                  cutColumn("Cut part-time", "partTimeCutRecommended"),
+                  cutColumn("Cut full-time", "fullTimeCutRecommended"),
                 ],
                 departments
               )

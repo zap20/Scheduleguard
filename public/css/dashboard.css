@@ -616,3 +616,11 @@ body.db-page::before {
     padding: 1.15rem;
   }
 }
+
+.db-notes--hr {
+  margin: 0 0 1rem;
+}
+
+.db-cols + .db-notes--hr {
+  margin: 1rem 0 0;
+}

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/attendance_colors.dart';
 import '../../core/theme.dart';
 
 /// Port of `public/js/schedule-grid.js` — weekly timetable with 30‑minute slots.
@@ -10,9 +11,14 @@ class WeeklyScheduleGrid extends StatelessWidget {
     this.startHour = 7,
     this.endHour = 21,
     this.showMeta = true,
+    this.onTapMeetings,
   });
 
   final List<ScheduleGridBlock> blocks;
+
+  /// Called with the meeting rows of a tapped class cell (several when classes
+  /// share the cell). Null keeps cells read-only.
+  final void Function(List<Map<String, dynamic>> meetings)? onTapMeetings;
 
   /// Inclusive start as hour (7 = 7:00 AM). Supports fractions (20.5 = 8:30 PM).
   final double startHour;
@@ -102,6 +108,7 @@ class WeeklyScheduleGrid extends StatelessWidget {
                                           cells: dayMaps[day]!,
                                           line: line,
                                           dayWidth: dayW,
+                                          onTapMeetings: onTapMeetings,
                                         ),
                                     ],
                                   ),
@@ -162,6 +169,8 @@ class WeeklyScheduleGrid extends StatelessWidget {
           start: start,
           end: end,
           label: raw.label,
+          statusKey: raw.statusKey,
+          meeting: raw.meeting,
         ),
       );
     }
@@ -216,6 +225,8 @@ class WeeklyScheduleGrid extends StatelessWidget {
       if (!conflict) {
         map[startIdx] = _Cell.start(
           labels: [block.label],
+          statuses: [block.statusKey],
+          meetings: [block.meeting],
           rowspan: rowspan,
           overlap: false,
         );
@@ -229,6 +240,8 @@ class WeeklyScheduleGrid extends StatelessWidget {
       if (host.kind != _CellKind.start) {
         map[startIdx] = _Cell.start(
           labels: [block.label],
+          statuses: [block.statusKey],
+          meetings: [block.meeting],
           rowspan: rowspan,
           overlap: true,
         );
@@ -241,6 +254,8 @@ class WeeklyScheduleGrid extends StatelessWidget {
       }
 
       final labels = [...host.labels, block.label];
+      final statuses = [...host.statuses, block.statusKey];
+      final meetings = [...host.meetings, block.meeting];
       final hostEnd = hostIdx + host.rowspan;
       final neededEnd = hostEnd > endIdx ? hostEnd : endIdx;
       var newRowspan = host.rowspan;
@@ -248,6 +263,8 @@ class WeeklyScheduleGrid extends StatelessWidget {
         for (var i = hostEnd; i < neededEnd && i < map.length; i++) {
           if (map[i].kind == _CellKind.start) {
             labels.addAll(map[i].labels);
+            statuses.addAll(map[i].statuses);
+            meetings.addAll(map[i].meetings);
           }
           map[i] = const _Cell.covered();
         }
@@ -255,6 +272,8 @@ class WeeklyScheduleGrid extends StatelessWidget {
       }
       map[hostIdx] = _Cell.start(
         labels: labels,
+        statuses: statuses,
+        meetings: meetings,
         rowspan: newRowspan,
         overlap: true,
       );
@@ -326,12 +345,28 @@ class WeeklyScheduleGrid extends StatelessWidget {
   }
 }
 
+/// Room of a meeting row with its building, e.g. "CL 01" — the server's
+/// roomLabel, same as the web. Falls back to building + name.
+String meetingRoomLabel(Map<String, dynamic> row) {
+  final label = (row['roomLabel'] ?? '').toString().trim();
+  if (label.isNotEmpty) return label;
+  final name = (row['roomName'] ?? '').toString().trim();
+  final building = (row['roomBuilding'] ?? '').toString().trim();
+  if (name.isEmpty) {
+    return (row['roomLabel'] ?? building).toString().trim();
+  }
+  if (building.isEmpty || building.toLowerCase() == 'campus') return name;
+  return '$building / $name';
+}
+
 class ScheduleGridBlock {
   const ScheduleGridBlock({
     required this.day,
     required this.startTime,
     required this.endTime,
     required this.label,
+    this.statusKey,
+    this.meeting,
   });
 
   final String day;
@@ -339,10 +374,18 @@ class ScheduleGridBlock {
   final String endTime;
   final String label;
 
-  /// Same label shape as web `toGridBlocks`.
+  /// This week's attendance color key (see [AttendanceColors]), or null.
+  final String? statusKey;
+
+  /// The meeting row this block was built from (for taps).
+  final Map<String, dynamic>? meeting;
+
+  /// Same label shape as web `toGridBlocks`. [statusBySchedule] maps a
+  /// schedule uid to this week's attendance color key.
   static List<ScheduleGridBlock> fromMeetings(
-    List<Map<String, dynamic>> rows,
-  ) {
+    List<Map<String, dynamic>> rows, {
+    Map<String, String>? statusBySchedule,
+  }) {
     return rows.map((row) {
       final code = (row['subjectCode'] ?? '').toString().trim();
       final fac = (row['facultyName'] ?? row['instructor'] ?? '')
@@ -351,7 +394,7 @@ class ScheduleGridBlock {
       final block = (row['blockName'] ?? row['classBlockName'] ?? '')
           .toString()
           .trim();
-      final room = (row['roomName'] ?? row['roomLabel'] ?? '').toString().trim();
+      final room = meetingRoomLabel(row);
       final parts = <String>[
         if (code.isNotEmpty) code else 'Subject',
         fac.isEmpty ? 'TBF' : fac,
@@ -363,6 +406,8 @@ class ScheduleGridBlock {
         startTime: (row['startTime'] ?? '').toString(),
         endTime: (row['endTime'] ?? '').toString(),
         label: parts.join(' · '),
+        statusKey: statusBySchedule?[(row['uid'] ?? '').toString()],
+        meeting: row,
       );
     }).toList();
   }
@@ -381,11 +426,15 @@ class _PreparedBlock {
     required this.start,
     required this.end,
     required this.label,
+    this.statusKey,
+    this.meeting,
   });
   final String day;
   final int start;
   final int end;
   final String label;
+  final String? statusKey;
+  final Map<String, dynamic>? meeting;
 }
 
 enum _CellKind { empty, start, covered }
@@ -394,6 +443,8 @@ class _Cell {
   const _Cell._({
     required this.kind,
     this.labels = const [],
+    this.statuses = const [],
+    this.meetings = const [],
     this.rowspan = 1,
     this.overlap = false,
   });
@@ -402,17 +453,27 @@ class _Cell {
   const _Cell.covered() : this._(kind: _CellKind.covered);
   const _Cell.start({
     required List<String> labels,
+    List<String?> statuses = const [],
+    List<Map<String, dynamic>?> meetings = const [],
     required int rowspan,
     required bool overlap,
   }) : this._(
           kind: _CellKind.start,
           labels: labels,
+          statuses: statuses,
+          meetings: meetings,
           rowspan: rowspan,
           overlap: overlap,
         );
 
   final _CellKind kind;
   final List<String> labels;
+
+  /// Attendance color key per label (same order), null when not scanned.
+  final List<String?> statuses;
+
+  /// Meeting row per label (same order).
+  final List<Map<String, dynamic>?> meetings;
   final int rowspan;
   final bool overlap;
 }
@@ -539,6 +600,7 @@ class _DayColumn extends StatelessWidget {
     required this.cells,
     required this.line,
     required this.dayWidth,
+    this.onTapMeetings,
   });
 
   final String day;
@@ -546,6 +608,7 @@ class _DayColumn extends StatelessWidget {
   final List<_Cell> cells;
   final Color line;
   final double dayWidth;
+  final void Function(List<Map<String, dynamic>> meetings)? onTapMeetings;
 
   @override
   Widget build(BuildContext context) {
@@ -575,7 +638,14 @@ class _DayColumn extends StatelessWidget {
                 left: 0,
                 right: 0,
                 height: cells[i].rowspan * WeeklyScheduleGrid._slotHeight,
-                child: _BlockCell(cell: cells[i]),
+                child: _BlockCell(
+                  cell: cells[i],
+                  onTap: onTapMeetings == null
+                      ? null
+                      : () => onTapMeetings!(
+                            cells[i].meetings.whereType<Map<String, dynamic>>().toList(),
+                          ),
+                ),
               ),
         ],
       ),
@@ -584,20 +654,28 @@ class _DayColumn extends StatelessWidget {
 }
 
 class _BlockCell extends StatelessWidget {
-  const _BlockCell({required this.cell});
+  const _BlockCell({required this.cell, this.onTap});
   final _Cell cell;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final overlap = cell.overlap;
+    // One class: color the block by this week's attendance.
+    final single = !overlap && cell.labels.length == 1;
+    final statusColor = single && cell.statuses.isNotEmpty
+        ? AttendanceColors.of(cell.statuses.first)
+        : null;
+    final tint = statusColor ??
+        (overlap ? const Color(0xFFB42318) : AppTheme.brand);
     final bg = Color.lerp(
       Theme.of(context).colorScheme.surface,
-      overlap ? const Color(0xFFB42318) : AppTheme.brand,
-      overlap ? 0.18 : 0.22,
+      tint,
+      statusColor != null ? 0.2 : (overlap ? 0.18 : 0.22),
     )!;
-    final border = overlap ? const Color(0xFFB42318) : AppTheme.brand;
+    final border = tint;
 
-    return Container(
+    final box = Container(
       margin: const EdgeInsets.all(0.5),
       padding: const EdgeInsets.fromLTRB(5, 3, 4, 2),
       decoration: BoxDecoration(
@@ -618,11 +696,25 @@ class _BlockCell extends StatelessWidget {
                   color: border,
                 ),
               ),
-            for (final label in cell.labels)
+            for (var i = 0; i < cell.labels.length; i++)
               Padding(
                 padding: const EdgeInsets.only(bottom: 2),
-                child: Text(
-                  label,
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      // Several classes in one cell: a colored dot each.
+                      if (!single &&
+                          i < cell.statuses.length &&
+                          AttendanceColors.of(cell.statuses[i]) != null)
+                        TextSpan(
+                          text: '● ',
+                          style: TextStyle(
+                            color: AttendanceColors.of(cell.statuses[i]),
+                          ),
+                        ),
+                      TextSpan(text: cell.labels[i]),
+                    ],
+                  ),
                   style: const TextStyle(
                     fontSize: 9.5,
                     fontWeight: FontWeight.w700,
@@ -630,9 +722,24 @@ class _BlockCell extends StatelessWidget {
                   ),
                 ),
               ),
+            if (single && statusColor != null)
+              Text(
+                AttendanceColors.label(cell.statuses.first!),
+                style: TextStyle(
+                  fontSize: 8.5,
+                  fontWeight: FontWeight.w800,
+                  color: statusColor,
+                ),
+              ),
           ],
         ),
       ),
+    );
+    if (onTap == null) return box;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: box,
     );
   }
 }

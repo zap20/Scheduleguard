@@ -689,9 +689,16 @@ function updateManagedUser(string $userId, array $input): array
     $email = array_key_exists('email', $input)
         ? strtolower(trim((string) $input['email']))
         : $existing['email'];
-    $schoolId = array_key_exists('schoolId', $input)
-        ? normalizeSchoolId((string) $input['schoolId'])
-        : normalizeSchoolId((string) ($existing['schoolId'] ?? ''));
+    // Only a new or changed school ID must match YYYY-NNN. An ID the account
+    // already has (e.g. seeded faculty IDs like 2026-F08) is kept as it is, so
+    // switching status or editing other fields still saves.
+    $existingSchoolId = strtoupper(trim((string) ($existing['schoolId'] ?? '')));
+    $requestedSchoolId = array_key_exists('schoolId', $input)
+        ? strtoupper(trim((string) $input['schoolId']))
+        : $existingSchoolId;
+    $schoolId = $existingSchoolId !== '' && $requestedSchoolId === $existingSchoolId
+        ? $existingSchoolId
+        : normalizeSchoolId($requestedSchoolId);
     $role = array_key_exists('role', $input)
         ? trim((string) $input['role'])
         : $existing['role'];

@@ -21,6 +21,70 @@ function attendanceGraceMinutes(): int
 }
 
 /**
+ * Early-out grace before class end. A time-out scan inside this window
+ * (e.g. 16:45 or later for a 17:00 end) is on time; earlier is EarlyOut.
+ */
+function attendanceEarlyOutGraceMinutes(): int
+{
+    $raw = getenv('ATTENDANCE_EARLY_OUT_GRACE_MINUTES');
+    if ($raw === false || $raw === '') {
+        $raw = $_ENV['ATTENDANCE_EARLY_OUT_GRACE_MINUTES'] ?? '15';
+    }
+    return max(0, min(180, (int) $raw));
+}
+
+/**
+ * Auto-marking absences on sync starts on this date; earlier days are not filled in.
+ */
+function attendanceAutoAbsentSince(): string
+{
+    $raw = getenv('ATTENDANCE_AUTO_ABSENT_SINCE');
+    if ($raw === false || $raw === '') {
+        $raw = $_ENV['ATTENDANCE_AUTO_ABSENT_SINCE'] ?? '2026-12-08';
+    }
+    return (string) $raw;
+}
+
+/**
+ * Time-out scans started on this date. Older time-in records have no time out
+ * and are not flagged as "missing time out".
+ */
+function attendanceTimeOutSince(): string
+{
+    $raw = getenv('ATTENDANCE_TIME_OUT_SINCE');
+    if ($raw === false || $raw === '') {
+        $raw = $_ENV['ATTENDANCE_TIME_OUT_SINCE'] ?? '2026-12-08';
+    }
+    return (string) $raw;
+}
+
+/** "HH:MM" or "HH:MM:SS" → seconds since midnight on 1970-01-01, or null. */
+function attendanceClockTs(string $time): ?int
+{
+    $t = substr(trim($time), 0, 8);
+    if (strlen($t) === 5) {
+        $t .= ':00';
+    }
+    $ts = strtotime('1970-01-01 ' . $t);
+    return $ts === false ? null : $ts;
+}
+
+/**
+ * Status for a time-out scan: EarlyOut when it is more than the early-out
+ * grace before the class end time, otherwise Present.
+ */
+function attendanceOutStatus(string $endTime, string $scanTimestamp, ?int $graceMinutes = null): string
+{
+    $grace = $graceMinutes ?? attendanceEarlyOutGraceMinutes();
+    $endTs = attendanceClockTs($endTime);
+    $scanTs = attendanceClockTs(date('H:i:s', strtotime($scanTimestamp) ?: time()));
+    if ($endTs === null || $scanTs === null) {
+        return 'Present';
+    }
+    return $scanTs < $endTs - ($grace * 60) ? 'EarlyOut' : 'Present';
+}
+
+/**
  * Scheduled class length in minutes from startTime/endTime (HH:MM or HH:MM:SS).
  */
 function scheduleDurationMinutes(string $startTime, string $endTime): int
@@ -61,8 +125,10 @@ function scheduleBillableMinutes(string $startTime, string $endTime, ?int $grace
  * - Late within grace (start → start+grace): 0 late minutes
  * - Late after grace: minutes from class start to scan (e.g. 07:35 → 35), capped at class end
  * - Absent: full class duration (start → end)
+ * - EarlyOut (time-out scan): minutes from the scan to class end
+ *   (e.g. 16:20 for a 17:00 end → 40). Inside the 15-minute grace it is Present.
  *
- * @return array{lateMinutes:int,absentMinutes:int,graceMinutes:int,slotMinutes:int,billableMinutes:int}
+ * @return array{lateMinutes:int,absentMinutes:int,earlyOutMinutes:int,graceMinutes:int,slotMinutes:int,billableMinutes:int}
  */
 function attendanceCountedMinutes(
     string $status,
@@ -76,6 +142,7 @@ function attendanceCountedMinutes(
     $result = [
         'lateMinutes' => 0,
         'absentMinutes' => 0,
+        'earlyOutMinutes' => 0,
         'graceMinutes' => $grace,
         'slotMinutes' => $slotMinutes,
         'billableMinutes' => $slotMinutes,
@@ -85,13 +152,23 @@ function attendanceCountedMinutes(
         return $result;
     }
 
-    // Checker warning notices — not attendance outcomes.
-    if ($status === 'WrongRoom' || $status === 'NoSchedule') {
+    // Checker warning notices — not attendance outcomes. NotVisited: the checker
+    // did not visit, so nothing is counted either way.
+    if ($status === 'WrongRoom' || $status === 'NoSchedule' || $status === 'NotVisited') {
         return $result;
     }
 
     if ($status === 'Absent') {
         $result['absentMinutes'] = $slotMinutes;
+        return $result;
+    }
+
+    if ($status === 'EarlyOut') {
+        $endTs = attendanceClockTs($endTime);
+        $scanTs = attendanceClockTs(date('H:i:s', strtotime($scanTimestamp) ?: time()));
+        if ($endTs !== null && $scanTs !== null && $scanTs < $endTs) {
+            $result['earlyOutMinutes'] = min($slotMinutes, (int) (($endTs - $scanTs) / 60));
+        }
         return $result;
     }
 
@@ -145,7 +222,10 @@ function attendanceSelectSql(): string
         'SELECT
             ar.uid AS attendanceUid,
             ar.status AS attendanceStatus,
+            ar.scanType,
             ar.isOffline,
+            ar.isAutoAbsent,
+            ar.remarks,
             ar.timestamp AS scanTimestamp,
             ar.syncedAt,
             ar.checkerId,
@@ -191,7 +271,10 @@ function mapAttendanceRow(array $row): array
     return [
         'uid' => (string) $row['attendanceUid'],
         'status' => $status,
+        'scanType' => (string) ($row['scanType'] ?? 'In'),
         'isOffline' => (bool) $row['isOffline'],
+        'autoAbsent' => (bool) ($row['isAutoAbsent'] ?? false),
+        'remarks' => isset($row['remarks']) && $row['remarks'] !== '' ? (string) $row['remarks'] : null,
         'timestamp' => $timestamp,
         'syncedAt' => $row['syncedAt'] !== null ? (string) $row['syncedAt'] : null,
         'counted' => [
@@ -200,8 +283,10 @@ function mapAttendanceRow(array $row): array
             'billableMinutes' => $counted['billableMinutes'],
             'lateMinutes' => $counted['lateMinutes'],
             'absentMinutes' => $counted['absentMinutes'],
+            'earlyOutMinutes' => $counted['earlyOutMinutes'],
             'lateHours' => minutesToHours($counted['lateMinutes']),
             'absentHours' => minutesToHours($counted['absentMinutes']),
+            'earlyOutHours' => minutesToHours($counted['earlyOutMinutes']),
         ],
         'schedule' => [
             'uid' => (string) $row['scheduleUid'],
@@ -245,6 +330,82 @@ function mapAttendanceRow(array $row): array
 }
 
 /**
+ * Join each time-in row with its time-out scan (same class meeting, same date).
+ *
+ * Every row gets:
+ * - timeIn / timeOut: scan timestamps (null when that scan is missing)
+ * - outStatus: Present (on time) or EarlyOut, null with no time out
+ * - missingTimeOut: a Present/Late time in whose class has ended with no time out
+ *   (a warning; it is not counted as hours)
+ * - counted.earlyOutMinutes from the time out
+ *
+ * A time out with no time in stays as its own row (timeIn null).
+ * Rows keep their order (newest first).
+ *
+ * @param list<array<string,mixed>> $rows mapped rows
+ * @return list<array<string,mixed>>
+ */
+function pairTimeInOutRows(array $rows): array
+{
+    $outs = [];
+    foreach ($rows as $i => $row) {
+        if (($row['scanType'] ?? 'In') === 'Out') {
+            $key = $row['schedule']['uid'] . '|' . substr((string) $row['timestamp'], 0, 10);
+            if (!isset($outs[$key])) {
+                $outs[$key] = $i;
+            }
+        }
+    }
+
+    $since = attendanceTimeOutSince();
+    $now = time();
+    $usedOut = [];
+    $result = [];
+    foreach ($rows as $i => $row) {
+        $isOut = ($row['scanType'] ?? 'In') === 'Out';
+        if ($isOut) {
+            continue; // added below, either joined or on its own
+        }
+        $date = substr((string) $row['timestamp'], 0, 10);
+        $key = $row['schedule']['uid'] . '|' . $date;
+        $out = isset($outs[$key]) ? $rows[$outs[$key]] : null;
+        if ($out !== null) {
+            $usedOut[$outs[$key]] = true;
+        }
+
+        $row['timeIn'] = $row['timestamp'];
+        $row['timeOut'] = $out['timestamp'] ?? null;
+        $row['outStatus'] = $out['status'] ?? null;
+        $row['outChecker'] = $out['checker'] ?? null;
+        $row['counted']['earlyOutMinutes'] = (int) ($out['counted']['earlyOutMinutes'] ?? 0);
+        $row['counted']['earlyOutHours'] = minutesToHours($row['counted']['earlyOutMinutes']);
+
+        $classEnd = strtotime($date . ' ' . ($row['schedule']['endTime'] ?? '23:59'));
+        $row['missingTimeOut'] = $out === null
+            && in_array($row['status'], ['Present', 'Late'], true)
+            && $date >= $since
+            && $classEnd !== false
+            && $classEnd < $now;
+        $result[] = $row;
+    }
+
+    foreach ($rows as $i => $row) {
+        if (($row['scanType'] ?? 'In') !== 'Out' || isset($usedOut[$i])) {
+            continue;
+        }
+        $row['timeIn'] = null;
+        $row['timeOut'] = $row['timestamp'];
+        $row['outStatus'] = $row['status'];
+        $row['outChecker'] = $row['checker'];
+        $row['missingTimeOut'] = false;
+        $result[] = $row;
+    }
+
+    usort($result, static fn (array $a, array $b): int => strcmp((string) $b['timestamp'], (string) $a['timestamp']));
+    return $result;
+}
+
+/**
  * Faculty: only attendance rows tied to schedules owned by this faculty member.
  *
  * @return list<array<string,mixed>>
@@ -260,7 +421,7 @@ function fetchFacultyAttendance(string $facultyId): array
     $stmt = db()->prepare($sql);
     $stmt->execute([':facultyId' => $facultyId]);
 
-    return array_map('mapAttendanceRow', $stmt->fetchAll());
+    return pairTimeInOutRows(array_map('mapAttendanceRow', $stmt->fetchAll()));
 }
 
 /**
@@ -293,7 +454,7 @@ function fetchAttendanceReview(?string $departmentId, ?string $dateFrom, ?string
     $stmt = db()->prepare($sql);
     $stmt->execute($params);
 
-    return array_map('mapAttendanceRow', $stmt->fetchAll());
+    return pairTimeInOutRows(array_map('mapAttendanceRow', $stmt->fetchAll()));
 }
 
 /**
@@ -333,7 +494,7 @@ function fetchTopAbsentFaculty(
             INNER JOIN schedule s ON s.uid = ar.scheduleId
             INNER JOIN `user` f ON f.uid = s.facultyId
             INNER JOIN department d ON d.uid = s.departmentId
-            WHERE ar.status IN (\'Absent\', \'Late\')';
+            WHERE ar.status IN (\'Absent\', \'Late\', \'EarlyOut\')';
 
     $params = [];
 
@@ -380,6 +541,8 @@ function fetchTopAbsentFaculty(
                 'lateCount' => 0,
                 'absentMinutes' => 0,
                 'lateMinutes' => 0,
+                'earlyOutCount' => 0,
+                'earlyOutMinutes' => 0,
             ];
         }
 
@@ -398,6 +561,9 @@ function fetchTopAbsentFaculty(
         } elseif ($status === 'Late') {
             $byFaculty[$fid]['lateCount']++;
             $byFaculty[$fid]['lateMinutes'] += $counted['lateMinutes'];
+        } elseif ($status === 'EarlyOut') {
+            $byFaculty[$fid]['earlyOutCount']++;
+            $byFaculty[$fid]['earlyOutMinutes'] += $counted['earlyOutMinutes'];
         }
     }
 
@@ -443,7 +609,12 @@ function fetchTopAbsentFaculty(
             'lateMinutes' => (int) $row['lateMinutes'],
             'absentHours' => $absentHours,
             'lateHours' => $lateHours,
-            'totalHours' => minutesToHours((int) $row['absentMinutes'] + (int) $row['lateMinutes']),
+            'earlyOutCount' => (int) $row['earlyOutCount'],
+            'earlyOutMinutes' => (int) $row['earlyOutMinutes'],
+            'earlyOutHours' => minutesToHours((int) $row['earlyOutMinutes']),
+            'totalHours' => minutesToHours(
+                (int) $row['absentMinutes'] + (int) $row['lateMinutes'] + (int) $row['earlyOutMinutes']
+            ),
             'graceMinutes' => $grace,
         ];
     }
@@ -482,7 +653,7 @@ function fetchTopPresentFaculty(
             INNER JOIN schedule s ON s.uid = ar.scheduleId
             INNER JOIN `user` f ON f.uid = s.facultyId
             INNER JOIN department d ON d.uid = s.departmentId
-            WHERE ar.status = \'Present\'';
+            WHERE ar.status = \'Present\' AND ar.scanType = \'In\'';
 
     $params = [];
 

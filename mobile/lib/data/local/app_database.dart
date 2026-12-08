@@ -30,6 +30,15 @@ class AppDatabase {
         await _createSchema(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion >= 4) {
+          // v5: time in / time out. Keeps saved (and unsynced) scans.
+          if (oldVersion < 5) {
+            await db.execute(
+              "ALTER TABLE attendance_record ADD COLUMN scan_type TEXT NOT NULL DEFAULT 'In'",
+            );
+          }
+          return;
+        }
         await db.execute('DROP TABLE IF EXISTS attendance_record');
         await db.execute('DROP TABLE IF EXISTS class_block');
         await db.execute('DROP TABLE IF EXISTS faculty');
@@ -105,6 +114,7 @@ class AppDatabase {
         class_block_id TEXT NOT NULL,
         checker_id TEXT NOT NULL,
         status TEXT NOT NULL,
+        scan_type TEXT NOT NULL DEFAULT 'In',
         recorded_at TEXT NOT NULL,
         device_meta TEXT,
         sync_status TEXT NOT NULL DEFAULT 'pending',

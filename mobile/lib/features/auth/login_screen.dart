@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app_scope.dart';
+import '../../core/brand.dart';
 import '../../core/result.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -54,13 +55,33 @@ class _LoginScreenState extends State<LoginScreen> {
             child: ListView(
               padding: const EdgeInsets.all(24),
               children: [
+                const SizedBox(height: 16),
+                Center(
+                  child: Image.asset(
+                    BrandAssets.scheduleGuard,
+                    width: 96,
+                    height: 96,
+                    semanticLabel: 'ScheduleGuard logo',
+                  ),
+                ),
+                const SizedBox(height: 12),
                 Text(
                   'ScheduleGuard',
+                  textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 12),
+                const Center(child: SchoolLogos(size: 44)),
+                const SizedBox(height: 6),
+                Text(
+                  'South East Asian Institute of Technology · '
+                  'College of Information and Communication Technology',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 20),
                 Text(
                   'Sign in with your campus account. Checkers capture faculty '
                   'attendance; Deans can browse weekly grids and enrolled students.',
