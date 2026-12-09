@@ -27,7 +27,8 @@ function countAttendanceByStatus(
             FROM attendanceRecord ar
             INNER JOIN schedule s ON s.uid = ar.scheduleId
             WHERE LOWER(s.status) = \'confirmed\'
-              AND (ar.scanType = \'In\' OR ar.status = \'EarlyOut\')';
+              AND (ar.scanType = \'In\' OR ar.status = \'EarlyOut\')
+              AND NOT (ar.status = \'Absent\' AND ' . attendanceOnLeaveSql() . ')';
     $params = [];
 
     if ($facultyId !== null && $facultyId !== '') {

@@ -35,6 +35,26 @@ function normalizeAttendanceSyncPayload(array $raw): array
             $remarks = trim((string) $meta['reason']);
         }
     }
+    // How a no-show mark was sent: device_meta {"mode": "single"|"bulk", "batch": "<id>"}.
+    // Older phones only sent "scan": weekly_schedule_mark (single) or mark_missed_absent (bulk).
+    $markMode = null;
+    $markBatchId = null;
+    if ($deviceMeta !== null && $deviceMeta !== '') {
+        $meta = json_decode($deviceMeta, true);
+        if (is_array($meta)) {
+            $mode = strtolower(trim((string) ($meta['mode'] ?? '')));
+            $scan = (string) ($meta['scan'] ?? '');
+            if ($mode === 'bulk' || ($mode === '' && strpos($scan, 'mark_missed') === 0)) {
+                $markMode = 'Bulk';
+            } elseif ($mode === 'single' || ($mode === '' && $scan === 'weekly_schedule_mark')) {
+                $markMode = 'Single';
+            }
+            $batch = trim((string) ($meta['batch'] ?? ''));
+            if ($markMode === 'Bulk' && $batch !== '') {
+                $markBatchId = substr($batch, 0, 36);
+            }
+        }
+    }
     if (function_exists('mb_substr')) {
         $remarks = mb_substr($remarks, 0, 255);
     } else {
@@ -43,6 +63,8 @@ function normalizeAttendanceSyncPayload(array $raw): array
 
     return [
         'remarks' => $remarks,
+        'mark_mode' => $markMode,
+        'mark_batch_id' => $markBatchId,
         'local_id' => trim((string) ($raw['local_id'] ?? $raw['localId'] ?? '')),
         'faculty_id' => trim((string) ($raw['faculty_id'] ?? $raw['facultyId'] ?? '')),
         'class_block_id' => trim((string) ($raw['class_block_id'] ?? $raw['classBlockId'] ?? '')),
@@ -230,6 +252,15 @@ function autoMarkEarlierAbsences(
 
     $dayTs = strtotime($date);
     if ($dayTs === false) {
+        return 0;
+    }
+
+    // On leave that day: the missed classes are leave, not absences.
+    $onLeave = db()->prepare(
+        'SELECT 1 FROM facultyLeave WHERE facultyId = :facultyId AND :d BETWEEN dateFrom AND dateTo LIMIT 1'
+    );
+    $onLeave->execute([':facultyId' => $facultyId, ':d' => $date]);
+    if ($onLeave->fetchColumn()) {
         return 0;
     }
 
@@ -490,6 +521,7 @@ function syncOneAttendanceRecord(array $raw, string $authCheckerId): array
     }
 
     $serverId = generateUid();
+    $isNoShowMark = in_array($status, ATTENDANCE_NO_SHOW_STATUSES, true);
     $deviceMeta = $row['device_meta'];
     if ($deviceMeta === '') {
         $deviceMeta = null;
@@ -501,9 +533,9 @@ function syncOneAttendanceRecord(array $raw, string $authCheckerId): array
     try {
         $stmt = db()->prepare(
             'INSERT INTO attendanceRecord
-               (uid, scheduleId, checkerId, status, scanType, isOffline, isAutoAbsent, timestamp, syncedAt, clientLocalId, deviceMeta, remarks)
+               (uid, scheduleId, checkerId, status, scanType, isOffline, isAutoAbsent, timestamp, syncedAt, clientLocalId, deviceMeta, remarks, markMode, markBatchId, reviewStatus)
              VALUES
-               (:uid, :scheduleId, :checkerId, :status, :scanType, 1, 0, :timestamp, NOW(), :clientLocalId, :deviceMeta, :remarks)'
+               (:uid, :scheduleId, :checkerId, :status, :scanType, 1, 0, :timestamp, NOW(), :clientLocalId, :deviceMeta, :remarks, :markMode, :markBatchId, :reviewStatus)'
         );
         $stmt->execute([
             ':uid' => $serverId,
@@ -515,6 +547,10 @@ function syncOneAttendanceRecord(array $raw, string $authCheckerId): array
             ':clientLocalId' => $localId,
             ':deviceMeta' => $deviceMeta,
             ':remarks' => $row['remarks'] !== '' ? $row['remarks'] : null,
+            ':markMode' => $isNoShowMark ? $row['mark_mode'] : null,
+            ':markBatchId' => $isNoShowMark ? $row['mark_batch_id'] : null,
+            // Not visited waits for HR to approve (not counted) or decline (Absent).
+            ':reviewStatus' => $status === 'NotVisited' ? 'Pending' : null,
         ]);
     } catch (PDOException $e) {
         // Race: another request inserted the same clientLocalId.

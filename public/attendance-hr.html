@@ -11,7 +11,7 @@
       href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Libre+Baskerville:wght@700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/app.css?v=inout-5" />
+    <link rel="stylesheet" href="css/app.css?v=hr-review-4" />
     <script src="js/theme-boot.js"></script>
   </head>
   <body>
@@ -31,56 +31,176 @@
           <div>
             <h2>Faculty attendance review</h2>
             <p class="panel-sub">
-              Read-only cross-faculty attendance for <strong>performance evaluation</strong>.
-              Filter by department and date range. Viewing other faculty records is audit-logged.
+              Review attendance for <strong>performance evaluation</strong>, approve or decline
+              Not visited marks, excuse absences with a valid reason, and add faculty leave.
+              Every HR change keeps the original status and is audit-logged.
             </p>
           </div>
           <div class="count-chip"><span id="result-count">0</span> records</div>
         </div>
 
-        <!-- One card per department; the pressed card filters the records below. -->
-        <div id="dept-cards" class="hrd-cards" role="group" aria-label="Department"></div>
-
-        <form id="filter-form" class="filter-bar">
-          <label>
-            From
-            <input id="dateFrom" name="dateFrom" type="date" />
-          </label>
-          <label>
-            To
-            <input id="dateTo" name="dateTo" type="date" />
-          </label>
-          <button class="btn" type="submit" style="width: auto; min-width: 120px">Apply</button>
-        </form>
+        <div class="module-tabs hr-tabs" role="tablist">
+          <button type="button" class="module-tab is-active" data-tab="records" role="tab">Records</button>
+          <button type="button" class="module-tab" data-tab="review" role="tab">
+            Not visited review<span id="review-count" class="hr-tab-count" hidden>0</span>
+          </button>
+          <button type="button" class="module-tab" data-tab="leave" role="tab">Leave</button>
+        </div>
 
         <div id="attendance-alert" class="alert alert-error" role="alert"></div>
+        <div id="hr-notice" class="alert alert-success" role="status"></div>
 
-        <h3 id="records-title" class="hrd-records-title">All departments</h3>
+        <div class="module-pane" data-pane="records">
+          <!-- One card per department; the pressed card filters the records below. -->
+          <div id="dept-cards" class="hrd-cards" role="group" aria-label="Department"></div>
 
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Faculty</th>
-                <th>Subject</th>
-                <th>Room</th>
-                <th>Expected</th>
-                <th>Time in / out</th>
-                <th>Status</th>
-                <th>Counted</th>
-                <th>Checker</th>
-              </tr>
-            </thead>
-            <tbody id="attendance-body"></tbody>
-          </table>
-          <p id="attendance-empty" class="empty-state" hidden>No attendance records match these filters.</p>
+          <form id="filter-form" class="filter-bar">
+            <label>
+              From
+              <input id="dateFrom" name="dateFrom" type="date" />
+            </label>
+            <label>
+              To
+              <input id="dateTo" name="dateTo" type="date" />
+            </label>
+            <button class="btn" type="submit" style="width: auto; min-width: 120px">Apply</button>
+          </form>
+
+          <h3 id="records-title" class="hrd-records-title">All departments</h3>
+          <p class="panel-sub">
+            A faculty member with a valid reason (for example an urgent meeting) can come to HR:
+            use <strong>Excuse</strong> on the record. It becomes Excused and is not counted.
+          </p>
+
+          <div class="table-wrap">
+            <table class="data-table hr-records">
+              <thead>
+                <tr>
+                  <th>Faculty</th>
+                  <th>Subject</th>
+                  <th>Room</th>
+                  <th>Expected</th>
+                  <th>Time in / out</th>
+                  <th>Status</th>
+                  <th>Counted</th>
+                  <th>Checker</th>
+                  <th>HR</th>
+                </tr>
+              </thead>
+              <tbody id="attendance-body"></tbody>
+            </table>
+            <p id="attendance-empty" class="empty-state" hidden>No attendance records match these filters.</p>
+          </div>
+        </div>
+
+        <div class="module-pane" data-pane="review" hidden>
+          <p class="panel-sub">
+            Checkers mark a class <strong>Not visited</strong> when they could not go there (for example
+            they were called to a meeting). Marks sent together are grouped. <strong>Approve</strong> keeps
+            Not visited (not counted). <strong>Decline</strong> turns it into Absent.
+          </p>
+          <div id="review-list"></div>
+          <p id="review-empty" class="empty-state" hidden>No Not visited marks are waiting for review.</p>
+        </div>
+
+        <div class="module-pane" data-pane="leave" hidden>
+          <p class="panel-sub">
+            Add leave for a faculty member. On those days their classes show <strong>On leave</strong>
+            to checkers, absences are not counted, and the system does not mark them absent.
+          </p>
+          <form id="leave-form" class="hr-leave-form">
+            <label class="grow">
+              Faculty
+              <select id="leave-faculty" required>
+                <option value="">Choose faculty…</option>
+              </select>
+            </label>
+            <label>
+              Leave type
+              <select id="leave-type" required>
+                <option value="Sick">Sick leave</option>
+                <option value="Vacation">Vacation leave</option>
+                <option value="OfficialBusiness">Official business</option>
+                <option value="Emergency">Emergency leave</option>
+                <option value="Other">Other leave</option>
+              </select>
+            </label>
+            <label>
+              From
+              <input id="leave-from" type="date" required />
+            </label>
+            <label>
+              To
+              <input id="leave-to" type="date" required />
+            </label>
+            <label class="grow">
+              Note (optional)
+              <input id="leave-note" type="text" maxlength="255" placeholder="e.g. Medical certificate submitted" />
+            </label>
+            <button class="btn" type="submit" style="width: auto; min-width: 140px">Add leave</button>
+          </form>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Faculty</th>
+                  <th>Leave</th>
+                  <th>Dates</th>
+                  <th>Note</th>
+                  <th>Added by</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="leave-body"></tbody>
+            </table>
+            <p id="leave-empty" class="empty-state" hidden>No leave added yet.</p>
+          </div>
         </div>
       </section>
     </div>
 
+    <!-- Excuse / undo one record -->
+    <div id="edit-modal" class="modal" hidden>
+      <div class="modal-card modal-card-wide" role="dialog" aria-labelledby="edit-title">
+        <h3 id="edit-title">Excuse attendance</h3>
+        <p id="edit-summary" class="panel-sub"></p>
+        <form id="edit-form" class="stack-form">
+          <label>
+            Reason (required)
+            <textarea id="edit-reason" rows="3" maxlength="255" required
+              placeholder="e.g. Urgent meeting with the VP, memo submitted"></textarea>
+          </label>
+          <ul id="edit-history" class="hr-history" hidden></ul>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" id="edit-cancel" style="width: auto">Cancel</button>
+            <button type="submit" class="btn" id="edit-save" style="width: auto; min-width: 140px">Excuse</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Approve / decline Not visited -->
+    <div id="review-modal" class="modal" hidden>
+      <div class="modal-card" role="dialog" aria-labelledby="review-title">
+        <h3 id="review-title">Decline Not visited</h3>
+        <p id="review-summary" class="panel-sub"></p>
+        <form id="review-form" class="stack-form">
+          <label>
+            Note (optional)
+            <textarea id="review-note" rows="2" maxlength="255" placeholder="e.g. No meeting on record"></textarea>
+          </label>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" id="review-cancel" style="width: auto">Cancel</button>
+            <button type="submit" class="btn" id="review-save" style="width: auto; min-width: 140px">Decline</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <script src="js/api.js"></script>
     <script src="js/shell.js?v=fsh-1"></script>
-    <script src="js/attendance-common.js?v=inout-5"></script>
-    <script src="js/attendance-hr.js?v=hrd-2"></script>
+    <script src="js/attendance-common.js?v=hr-review-1"></script>
+    <script src="js/attendance-hr.js?v=hr-review-1"></script>
   </body>
 </html>

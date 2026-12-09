@@ -10,6 +10,8 @@
     EarlyOut: "status-earlyout",
     MissingOut: "status-missing",
     NotVisited: "status-notvisited",
+    Excused: "status-excused",
+    OnLeave: "status-onleave",
   };
 
   const STATUS_LABEL = {
@@ -21,6 +23,8 @@
     EarlyOut: "Early out",
     MissingOut: "Missing time out",
     NotVisited: "Not visited",
+    Excused: "Excused",
+    OnLeave: "On leave",
   };
 
   // Same colors as the badges; shown above every attendance table.
@@ -30,7 +34,9 @@
     ["Absent", "Did not come to class"],
     ["EarlyOut", "Timed out more than 15 min before class end"],
     ["MissingOut", "Timed in, but no time out after class (warning)"],
-    ["NotVisited", "Checker did not visit this class (not counted)"],
+    ["NotVisited", "Checker did not visit this class (HR reviews it)"],
+    ["Excused", "HR excused it for a valid reason (not counted)"],
+    ["OnLeave", "Faculty member was on leave (not counted)"],
   ];
 
   function legendHtml() {
@@ -78,7 +84,11 @@
     const lines = [];
     lines.push('<div class="cell-muted">' + escapeHtml(day) + "</div>");
     // Absent / Not visited are marks, not arrivals: no time in to show.
-    const noShow = row.status === "Absent" || row.status === "NotVisited";
+    const was = row.edit && row.edit.originalStatus;
+    const noShow =
+      row.status === "Absent" ||
+      row.status === "NotVisited" ||
+      (row.status === "Excused" && (was === "Absent" || was === "NotVisited"));
     lines.push(
       '<div><span class="scan-tag">In</span> ' +
         (inAt && !noShow ? escapeHtml(clockOf(inAt)) : "—") +
@@ -92,13 +102,52 @@
 
   /** Arrival badge, plus early-out / missing-time-out badges. */
   function statusCell(row) {
-    let html = row.timeIn === null ? "" : statusBadge(row.status);
+    let html = "";
+    if (row.timeIn !== null) {
+      html = row.onLeave
+        ? statusBadge("OnLeave") + ' <span class="cell-muted">' + escapeHtml(row.onLeaveLabel || "") + "</span>"
+        : statusBadge(row.status);
+    }
     if (row.outStatus === "EarlyOut") html += " " + statusBadge("EarlyOut");
     if (row.missingTimeOut) html += " " + statusBadge("MissingOut");
     if (row.timeIn === null) html += ' <span class="cell-muted">time out only</span>';
     if (row.remarks) {
       html +=
         '<div class="cell-muted att-remarks">Reason: ' + escapeHtml(row.remarks) + "</div>";
+    }
+    if (row.markMode) {
+      html +=
+        ' <span class="scan-tag" title="' +
+        (row.markMode === "Bulk"
+          ? "Marked together with other missed classes"
+          : "Marked on its own from the weekly schedule") +
+        '">' +
+        escapeHtml(row.markMode) +
+        "</span>";
+    }
+    if (row.review) {
+      const r = row.review;
+      const label =
+        r.status === "Pending"
+          ? "Waiting for HR review"
+          : r.status === "Approved"
+            ? "Approved by " + (r.by || "HR")
+            : "Declined by " + (r.by || "HR") + " · was Not visited";
+      html +=
+        '<div class="att-review att-review--' +
+        escapeHtml(r.status.toLowerCase()) +
+        '">' +
+        escapeHtml(label) +
+        (r.note ? ": " + escapeHtml(r.note) : "") +
+        "</div>";
+    }
+    if (row.edit && row.status === "Excused") {
+      html +=
+        '<div class="cell-muted att-remarks">Excused by ' +
+        escapeHtml(row.edit.by || "HR") +
+        (row.edit.originalStatus ? " · was " + escapeHtml(STATUS_LABEL[row.edit.originalStatus] || row.edit.originalStatus) : "") +
+        (row.edit.reason ? ": " + escapeHtml(row.edit.reason) : "") +
+        "</div>";
     }
     if (row.autoAbsent) {
       html +=
@@ -186,6 +235,7 @@
 
   function renderRows(records, options) {
     const showFaculty = options && options.showFaculty;
+    const actions = options && options.actions;
     const tbody = document.getElementById("attendance-body");
     const empty = document.getElementById("attendance-empty");
     const countEl = document.getElementById("result-count");
@@ -245,6 +295,7 @@
             ? '<div class="cell-muted">Out: ' + escapeHtml(row.outChecker.fullName) + "</div>"
             : "") +
           "</td>" +
+          (actions ? '<td class="att-actions">' + actions(row) + "</td>" : "") +
           "</tr>"
         );
       })
@@ -287,6 +338,10 @@
     bindLogout,
     formatTimestamp,
     statusBadge,
+    statusCell,
+    formatScans,
+    formatCounted,
+    escapeHtml,
     legendHtml,
   };
 })(window);

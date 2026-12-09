@@ -242,8 +242,31 @@ class _RecordsList extends StatelessWidget {
         final missing = r['missingTimeOut'] == true;
         final auto = r['autoAbsent'] == true;
         final remarks = (r['remarks'] ?? '').toString().trim();
+        final onLeave = r['onLeave'] != null;
+        final review = r['review'] as Map?;
+        final edit = r['edit'] as Map?;
+        final was = edit?['originalStatus']?.toString();
         // Absent / Not visited are marks, not arrivals: no time in to show.
-        final noShow = status == 'Absent' || status == 'NotVisited';
+        final noShow = status == 'Absent' ||
+            status == 'NotVisited' ||
+            (status == 'Excused' && (was == 'Absent' || was == 'NotVisited'));
+        // HR's word on this record, if any.
+        String? hrLine;
+        if (onLeave) {
+          hrLine = '${r['onLeaveLabel'] ?? 'On leave'} (added by HR)';
+        } else if (status == 'Excused' && edit != null) {
+          hrLine = 'Excused by ${edit['by'] ?? 'HR'}'
+              '${was != null && was.isNotEmpty ? ' · was ${AttendanceColors.label(was)}' : ''}'
+              '${edit['reason'] != null ? ': ${edit['reason']}' : ''}';
+        } else if (review != null) {
+          final rs = review['status']?.toString();
+          hrLine = rs == 'Pending'
+              ? 'Waiting for HR review'
+              : rs == 'Approved'
+                  ? 'Approved by ${review['by'] ?? 'HR'}'
+                  : 'Declined by ${review['by'] ?? 'HR'} · was Not visited';
+          if (review['note'] != null) hrLine = '$hrLine: ${review['note']}';
+        }
         final faculty = (r['faculty'] as Map?) ?? {};
         final schedule = (r['schedule'] as Map?) ?? {};
         final counted = (r['counted'] as Map?) ?? {};
@@ -272,7 +295,8 @@ class _RecordsList extends StatelessWidget {
                 spacing: 6,
                 runSpacing: 4,
                 children: [
-                  if (hasIn) AttendanceChip(status, dense: true),
+                  if (hasIn)
+                    AttendanceChip(onLeave ? 'OnLeave' : status, dense: true),
                   if (outStatus == 'EarlyOut')
                     const AttendanceChip('EarlyOut', dense: true),
                   if (missing) const AttendanceChip('MissingOut', dense: true),
@@ -292,6 +316,15 @@ class _RecordsList extends StatelessWidget {
                 '${earlyMin > 0 ? ' · $earlyMin min early out' : ''}',
                 style: theme.textTheme.bodySmall,
               ),
+              if (hrLine != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  hrLine,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
               if (remarks.isNotEmpty) ...[
                 const SizedBox(height: 2),
                 Text(

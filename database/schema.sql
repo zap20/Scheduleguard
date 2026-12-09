@@ -341,7 +341,7 @@ CREATE TABLE attendanceRecord (
   uid VARCHAR(36) NOT NULL,
   scheduleId VARCHAR(36) NOT NULL,
   checkerId VARCHAR(36) NOT NULL,
-  status ENUM('Present', 'Late', 'WrongRoom', 'NoSchedule', 'Absent', 'EarlyOut', 'NotVisited') NOT NULL,
+  status ENUM('Present', 'Late', 'WrongRoom', 'NoSchedule', 'Absent', 'EarlyOut', 'NotVisited', 'Excused') NOT NULL,
   -- NotVisited = the checker did not visit this class (0 counted minutes; blocks auto-absent).
   -- In = arrival scan, Out = leaving scan. An Out scan more than 15 minutes
   -- before class end is EarlyOut (minutes from scan to end are counted).
@@ -357,6 +357,22 @@ CREATE TABLE attendanceRecord (
   deviceMeta VARCHAR(500) NULL,
   -- Checker's reason, required for NotVisited (why the class was not visited).
   remarks VARCHAR(255) NULL,
+  -- How an Absent / Not visited mark was sent: Single (one class from the weekly
+  -- schedule) or Bulk (missed classes marked together). NULL for scans and auto rows.
+  markMode ENUM('Single', 'Bulk') NULL,
+  -- Same id on every row of one bulk mark, so HR can review them together.
+  markBatchId VARCHAR(36) NULL,
+  -- HR review of Not visited: Approved stays Not visited (not counted), Declined becomes Absent.
+  reviewStatus ENUM('Pending', 'Approved', 'Declined') NULL,
+  reviewedBy VARCHAR(36) NULL,
+  reviewedAt DATETIME NULL,
+  reviewNote VARCHAR(255) NULL,
+  -- HR edits (e.g. Absent → Excused). originalStatus is the status before the first change;
+  -- every change is also in attendanceEdit.
+  originalStatus VARCHAR(20) NULL,
+  editedBy VARCHAR(36) NULL,
+  editedAt DATETIME NULL,
+  editReason VARCHAR(255) NULL,
   -- Countable late/absent hours use schedule.startTime/endTime + ATTENDANCE_GRACE_MINUTES
   -- (default 20). Scan within grace → 0 late. Scan after grace → late from class start
   -- (e.g. 07:35 → 35 min). Absent/NoSchedule → full class duration.
@@ -365,6 +381,8 @@ CREATE TABLE attendanceRecord (
   KEY idx_attendance_schedule (scheduleId),
   KEY idx_attendance_checker (checkerId),
   KEY idx_attendance_schedule_scan (scheduleId, scanType, timestamp),
+  KEY idx_attendance_mark_batch (markBatchId),
+  KEY idx_attendance_review (reviewStatus),
   CONSTRAINT fk_attendance_schedule
     FOREIGN KEY (scheduleId) REFERENCES schedule (uid)
     ON UPDATE CASCADE
@@ -373,6 +391,46 @@ CREATE TABLE attendanceRecord (
     FOREIGN KEY (checkerId) REFERENCES `user` (uid)
     ON UPDATE CASCADE
     ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- HR changes to attendance records (edits, Not visited approvals and declines).
+CREATE TABLE attendanceEdit (
+  uid VARCHAR(36) NOT NULL,
+  attendanceId VARCHAR(36) NOT NULL,
+  action ENUM('Edit', 'Approve', 'Decline') NOT NULL,
+  oldStatus VARCHAR(20) NOT NULL,
+  newStatus VARCHAR(20) NOT NULL,
+  reason VARCHAR(255) NULL,
+  editedBy VARCHAR(36) NOT NULL,
+  editedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (uid),
+  KEY idx_attendance_edit_record (attendanceId),
+  CONSTRAINT fk_attendance_edit_record
+    FOREIGN KEY (attendanceId) REFERENCES attendanceRecord (uid)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT fk_attendance_edit_user
+    FOREIGN KEY (editedBy) REFERENCES `user` (uid)
+    ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Faculty leave added by HR. Absences and Not visited marks on these days count as On leave.
+CREATE TABLE facultyLeave (
+  uid VARCHAR(36) NOT NULL,
+  facultyId VARCHAR(36) NOT NULL,
+  dateFrom DATE NOT NULL,
+  dateTo DATE NOT NULL,
+  leaveType ENUM('Sick', 'Vacation', 'OfficialBusiness', 'Emergency', 'Other') NOT NULL,
+  note VARCHAR(255) NULL,
+  createdBy VARCHAR(36) NOT NULL,
+  createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (uid),
+  KEY idx_faculty_leave_dates (facultyId, dateFrom, dateTo),
+  CONSTRAINT fk_faculty_leave_faculty
+    FOREIGN KEY (facultyId) REFERENCES `user` (uid)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT fk_faculty_leave_creator
+    FOREIGN KEY (createdBy) REFERENCES `user` (uid)
+    ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE block (

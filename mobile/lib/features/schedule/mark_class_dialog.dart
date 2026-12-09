@@ -9,6 +9,15 @@ import '../../core/constants.dart';
 import '../../core/result.dart';
 import '../room_schedule/weekly_schedule_grid.dart' show meetingRoomLabel;
 
+/// Quick reasons a checker can tap for Not visited.
+const markReasonSuggestions = [
+  'Checking another floor or building',
+  'Called to a meeting',
+  'Personal emergency',
+  'Ran out of time on my rounds',
+];
+
+
 /// Checker taps a class in the weekly schedule: for a class this week that has
 /// ended with no scan, choose "Mark absent" or "Did not visit".
 ///
@@ -105,12 +114,7 @@ class _MarkClassDialogState extends State<_MarkClassDialog> {
   bool _askReason = false;
   final _reason = TextEditingController();
   static const _minReason = 5;
-  static const _suggestions = [
-    'Checking another floor or building',
-    'Called to a meeting',
-    'Personal emergency',
-    'Ran out of time on my rounds',
-  ];
+  static const _suggestions = markReasonSuggestions;
 
   @override
   void dispose() {
@@ -164,6 +168,8 @@ class _MarkClassDialogState extends State<_MarkClassDialog> {
       status: status,
       deviceMeta: jsonEncode({
         'scan': 'weekly_schedule_mark',
+        // One class marked on its own (HR reviews single and bulk marks apart).
+        'mode': 'single',
         'reason': ?reason,
       }),
       recordedAt: start,
@@ -195,6 +201,8 @@ class _MarkClassDialogState extends State<_MarkClassDialog> {
     String? note;
     if (_facultyId.isEmpty) {
       note = 'No faculty member is assigned to this class.';
+    } else if (recorded == 'OnLeave') {
+      note = 'The faculty member is on leave (added by HR). Nothing to mark.';
     } else if (recorded != null) {
       note = 'Already recorded this week: ${AttendanceColors.label(recorded)}.';
     } else if (_scannedHere) {

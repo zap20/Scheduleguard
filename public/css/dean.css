@@ -1774,3 +1774,14 @@ html[data-theme="dark"] .dean-page .command-parse-card .btn-secondary {
   background: rgba(180, 35, 24, 0.12);
   color: #b42318;
 }
+
+
+.dean-page .status-excused {
+  background: rgba(15, 118, 110, 0.12);
+  color: #0f766e;
+}
+
+.dean-page .status-onleave {
+  background: rgba(157, 23, 77, 0.1);
+  color: #9d174d;
+}

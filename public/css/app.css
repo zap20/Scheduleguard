@@ -3835,3 +3835,137 @@ html[data-theme="dark"] .fsh-code { filter: brightness(0.9); }
   font-style: italic;
   white-space: normal;
 }
+
+
+/* HR review: Excused and On leave, review state, HR tools. */
+.status-excused {
+  background: rgba(15, 118, 110, 0.12);
+  color: #0f766e;
+}
+.status-onleave {
+  background: rgba(157, 23, 77, 0.1);
+  color: #9d174d;
+}
+[data-theme="dark"] .status-excused {
+  color: #5eead4;
+}
+[data-theme="dark"] .status-onleave {
+  color: #f9a8d4;
+}
+.att-review {
+  font-size: 0.8rem;
+  margin-top: 0.25rem;
+}
+.att-review--pending {
+  color: #b45309;
+  font-weight: 600;
+}
+.att-review--approved {
+  color: #0f766e;
+}
+.att-review--declined {
+  color: #b42318;
+}
+.att-actions {
+  white-space: nowrap;
+}
+.att-actions .btn {
+  width: auto;
+  min-width: 0;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.82rem;
+}
+.hr-tabs {
+  margin: 1rem 0;
+}
+.hr-tab-count {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  background: #b45309;
+  color: #fff;
+  font-size: 0.75rem;
+  line-height: 1.4rem;
+}
+.hr-tab-count[hidden] {
+  display: none;
+}
+.hr-batch {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 1rem;
+  overflow: hidden;
+}
+.hr-batch__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  background: color-mix(in srgb, var(--surface) 90%, #0369a1);
+}
+.hr-batch__title {
+  font-weight: 700;
+}
+.hr-batch__reason {
+  font-size: 0.88rem;
+}
+.hr-batch__actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.hr-batch__actions .btn {
+  width: auto;
+  min-width: 0;
+}
+.hr-batch .data-table {
+  margin: 0;
+}
+.btn-approve {
+  background: #0f766e;
+}
+.btn-decline {
+  background: #b42318;
+}
+.hr-leave-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+  margin-bottom: 1rem;
+}
+.hr-leave-form label {
+  display: grid;
+  gap: 0.3rem;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+.hr-leave-form input,
+.hr-leave-form select {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.6rem 0.7rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--input-bg);
+}
+.hr-leave-form .grow {
+  grid-column: span 2;
+}
+.hr-history {
+  margin: 0.75rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+}
+.att-remarks,
+.att-review {
+  min-width: 10rem;
+}
+.hr-records td:first-child {
+  max-width: 11rem;
+}
+.hr-records td:first-child .cell-muted {
+  overflow-wrap: anywhere;
+}

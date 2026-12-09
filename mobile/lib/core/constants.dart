@@ -25,6 +25,8 @@ class AppConstants {
   /// Checker did not visit the class (set from the weekly schedule; not a scan).
   static const String statusNotVisited = 'NotVisited';
 
+  static const String statusAbsent = 'Absent';
+
   /// Time in / time out. The first scan of a class today is In, the next is Out.
   static const String scanIn = 'In';
   static const String scanOut = 'Out';

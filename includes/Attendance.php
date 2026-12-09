@@ -213,6 +213,29 @@ function minutesToHours(int $minutes): float
     return round($minutes / 60, 2);
 }
 
+/** Statuses that mean the faculty member did not hold the class (marks, not scans). */
+const ATTENDANCE_NO_SHOW_MARKS = ['Absent', 'NotVisited'];
+
+/** HR leave types → labels. */
+const FACULTY_LEAVE_TYPES = [
+    'Sick' => 'Sick leave',
+    'Vacation' => 'Vacation leave',
+    'OfficialBusiness' => 'Official business',
+    'Emergency' => 'Emergency leave',
+    'Other' => 'Other leave',
+];
+
+/**
+ * SQL that is true when the faculty member of schedule $s is on leave on the
+ * date of attendance row $ar.
+ */
+function attendanceOnLeaveSql(string $ar = 'ar', string $s = 's'): string
+{
+    return "EXISTS (SELECT 1 FROM facultyLeave fl
+                    WHERE fl.facultyId = {$s}.facultyId
+                      AND DATE({$ar}.timestamp) BETWEEN fl.dateFrom AND fl.dateTo)";
+}
+
 /**
  * Shared read-only attendance queries (attendanceRecord ⋈ schedule ⋈ room ⋈ department ⋈ faculty).
  */
@@ -226,6 +249,20 @@ function attendanceSelectSql(): string
             ar.isOffline,
             ar.isAutoAbsent,
             ar.remarks,
+            ar.markMode,
+            ar.markBatchId,
+            ar.reviewStatus,
+            ar.reviewedAt,
+            ar.reviewNote,
+            ar.originalStatus,
+            ar.editedAt,
+            ar.editReason,
+            CONCAT_WS(\' \', rv.firstName, rv.lastName) AS reviewerName,
+            CONCAT_WS(\' \', ed.firstName, ed.lastName) AS editorName,
+            (SELECT fl.leaveType FROM facultyLeave fl
+              WHERE fl.facultyId = s.facultyId
+                AND DATE(ar.timestamp) BETWEEN fl.dateFrom AND fl.dateTo
+              ORDER BY fl.createdAt DESC LIMIT 1) AS leaveType,
             ar.timestamp AS scanTimestamp,
             ar.syncedAt,
             ar.checkerId,
@@ -253,7 +290,9 @@ function attendanceSelectSql(): string
          INNER JOIN room r ON r.uid = s.roomId
          INNER JOIN department d ON d.uid = s.departmentId
          INNER JOIN `user` f ON f.uid = s.facultyId
-         INNER JOIN `user` c ON c.uid = ar.checkerId';
+         INNER JOIN `user` c ON c.uid = ar.checkerId
+         LEFT JOIN `user` rv ON rv.uid = ar.reviewedBy
+         LEFT JOIN `user` ed ON ed.uid = ar.editedBy';
 }
 
 /**
@@ -266,7 +305,10 @@ function mapAttendanceRow(array $row): array
     $startTime = (string) $row['startTime'];
     $endTime = (string) $row['endTime'];
     $timestamp = (string) $row['scanTimestamp'];
-    $counted = attendanceCountedMinutes($status, $startTime, $endTime, $timestamp);
+    // A no-show mark on a leave day counts as On leave: nothing is counted.
+    $leaveType = isset($row['leaveType']) && $row['leaveType'] !== '' ? (string) $row['leaveType'] : null;
+    $onLeave = $leaveType !== null && in_array($status, ATTENDANCE_NO_SHOW_MARKS, true);
+    $counted = attendanceCountedMinutes($onLeave ? 'OnLeave' : $status, $startTime, $endTime, $timestamp);
 
     return [
         'uid' => (string) $row['attendanceUid'],
@@ -275,6 +317,26 @@ function mapAttendanceRow(array $row): array
         'isOffline' => (bool) $row['isOffline'],
         'autoAbsent' => (bool) ($row['isAutoAbsent'] ?? false),
         'remarks' => isset($row['remarks']) && $row['remarks'] !== '' ? (string) $row['remarks'] : null,
+        // Single or Bulk for a checker's Absent / Not visited mark; null otherwise.
+        'markMode' => isset($row['markMode']) && $row['markMode'] !== '' ? (string) $row['markMode'] : null,
+        'markBatchId' => isset($row['markBatchId']) && $row['markBatchId'] !== '' ? (string) $row['markBatchId'] : null,
+        // Leave type when this no-show falls on the faculty member's leave; null otherwise.
+        'onLeave' => $onLeave ? $leaveType : null,
+        'onLeaveLabel' => $onLeave ? (FACULTY_LEAVE_TYPES[$leaveType] ?? 'On leave') : null,
+        // HR review of a Not visited mark (Pending / Approved / Declined).
+        'review' => !empty($row['reviewStatus']) ? [
+            'status' => (string) $row['reviewStatus'],
+            'at' => $row['reviewedAt'] !== null ? (string) $row['reviewedAt'] : null,
+            'by' => trim((string) ($row['reviewerName'] ?? '')) ?: null,
+            'note' => isset($row['reviewNote']) && $row['reviewNote'] !== '' ? (string) $row['reviewNote'] : null,
+        ] : null,
+        // Last HR edit; originalStatus is what the record was before HR changed it.
+        'edit' => !empty($row['editedAt']) ? [
+            'originalStatus' => (string) ($row['originalStatus'] ?? ''),
+            'at' => (string) $row['editedAt'],
+            'by' => trim((string) ($row['editorName'] ?? '')) ?: null,
+            'reason' => isset($row['editReason']) && $row['editReason'] !== '' ? (string) $row['editReason'] : null,
+        ] : null,
         'timestamp' => $timestamp,
         'syncedAt' => $row['syncedAt'] !== null ? (string) $row['syncedAt'] : null,
         'counted' => [
@@ -494,7 +556,8 @@ function fetchTopAbsentFaculty(
             INNER JOIN schedule s ON s.uid = ar.scheduleId
             INNER JOIN `user` f ON f.uid = s.facultyId
             INNER JOIN department d ON d.uid = s.departmentId
-            WHERE ar.status IN (\'Absent\', \'Late\', \'EarlyOut\')';
+            WHERE ar.status IN (\'Absent\', \'Late\', \'EarlyOut\')
+              AND NOT (ar.status = \'Absent\' AND ' . attendanceOnLeaveSql() . ')';
 
     $params = [];
 

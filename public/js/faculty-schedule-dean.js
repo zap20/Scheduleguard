@@ -47,6 +47,10 @@
   let roomsCatalog = [];
   let facultyCatalog = [];
   let facultyFilterText = "";
+  /** "", "full" or "part". */
+  let facultyFilterEmp = "";
+  /** "", "full", "under" or "none". */
+  let facultyFilterLoad = "";
   let facultyFilterId = "";
   let currentDetailKind = "";
   let currentDetailId = "";
@@ -90,6 +94,8 @@
   const facultyFilterBar = document.getElementById("faculty-filter-bar");
   const facultyFilterTextEl = document.getElementById("faculty-filter-text");
   const facultyFilterSelectEl = document.getElementById("faculty-filter-select");
+  const facultyFilterEmpEl = document.getElementById("faculty-filter-emp");
+  const facultyFilterLoadEl = document.getElementById("faculty-filter-load");
 
   function escapeHtml(value) {
     return String(value)
@@ -480,7 +486,7 @@
     }
     const count = card.rows.length;
     if (count === 0) {
-      return emp + " · no meetings · underload";
+      return emp + " · no load yet";
     }
     const loadPart = card.loadBand === "full" ? "full load" : "underload";
     return emp + " · " + loadPart;
@@ -537,11 +543,13 @@
         const clean = withoutOverlappingMeetings(card.rows);
         const tl = teachingLoad(clean);
         card.teachingLoad = Number(tl.load) || 0;
-        card.loadBand = card.teachingLoad >= 8 ? "full" : "underload";
         card.hasConflict = card.hasConflict || hasConflictRows(card.rows);
         if (!card.employmentLabel) {
           applyFacultyEmployment(card, catalogIds[card.id]);
         }
+        const minLoad = Number(card.minLoad);
+        card.loadBand =
+          card.teachingLoad + 1e-9 >= (minLoad > 0 ? minLoad : 8) ? "full" : "underload";
         return card;
       })
       .sort(function (a, b) {
@@ -729,12 +737,21 @@
     chip.textContent = noLoadCount + " faculty with no load yet";
   }
 
+  // "full", "under" or "none" (no meetings or load 0).
+  function facultyLoadKey(card) {
+    if (facultyHasNoLoad(card)) return "none";
+    return card.loadBand === "full" ? "full" : "under";
+  }
+
   function applyFacultyFilters(cards) {
     const q = facultyFilterText.trim().toLowerCase();
     return cards.filter(function (card) {
       if (facultyFilterId && String(card.id) !== String(facultyFilterId)) {
         return false;
       }
+      if (facultyFilterEmp === "full" && card.employmentType === "PartTime") return false;
+      if (facultyFilterEmp === "part" && card.employmentType !== "PartTime") return false;
+      if (facultyFilterLoad && facultyLoadKey(card) !== facultyFilterLoad) return false;
       if (q) {
         const hay = [
           card.title,
@@ -766,6 +783,12 @@
 
     if (!cards.length) {
       cardsEl.innerHTML = "";
+      const filtered =
+        browseMode === "faculty" &&
+        (facultyFilterEmp || facultyFilterLoad || facultyFilterId || facultyFilterText.trim());
+      cardsEmpty.textContent = filtered
+        ? "No faculty match these filters."
+        : "No schedules to browse for this term.";
       cardsEmpty.hidden = false;
       return;
     }
@@ -804,33 +827,34 @@
         { label: "Part-time", match: function (card) { return card.employmentType === "PartTime"; } },
       ];
       const loadSections = [
-        { label: "Full load", match: function (card) { return card.loadBand === "full"; } },
-        { label: "No load yet", match: facultyHasNoLoad },
-        { label: "Underload", match: function (card) { return card.loadBand !== "full" && !facultyHasNoLoad(card); } },
+        { label: "Full load", match: function (card) { return facultyLoadKey(card) === "full"; } },
+        { label: "Underload", match: function (card) { return facultyLoadKey(card) === "under"; } },
+        { label: "No load yet", match: function (card) { return facultyLoadKey(card) === "none"; } },
       ];
+      // Faculty with a schedule first: full load, then underload, then no load.
       cardsEl.className = "";
-      cardsEl.innerHTML = empSections
-        .map(function (emp) {
-          const empCards = cards.filter(emp.match);
-          if (!empCards.length) return "";
-          const inner = loadSections
-            .map(function (band) {
-              const bandCards = empCards
-                .filter(band.match)
+      cardsEl.innerHTML = loadSections
+        .map(function (band) {
+          const bandCards = cards.filter(band.match);
+          if (!bandCards.length) return "";
+          const inner = empSections
+            .map(function (emp) {
+              const empCards = bandCards
+                .filter(emp.match)
                 .sort(function (a, b) {
                   return compareCardLabels(a.title, b.title);
                 });
-              if (!bandCards.length) return "";
+              if (!empCards.length) return "";
               return (
                 '<h4 class="room-grid-section__label" style="margin-top:0.85rem">' +
-                escapeHtml(emp.label) +
-                " · " +
                 escapeHtml(band.label) +
+                " · " +
+                escapeHtml(emp.label) +
                 " (" +
-                bandCards.length +
+                empCards.length +
                 ")</h4>" +
                 '<div class="schedule-card-grid">' +
-                bandCards.map(cardHtml).join("") +
+                empCards.map(cardHtml).join("") +
                 "</div>"
               );
             })
@@ -839,10 +863,10 @@
             '<section class="room-grid-section room-grid-section--split">' +
             '<h3 class="room-grid-section__label room-grid-section__label--split">' +
             "<span>" +
-            escapeHtml(emp.label) +
+            escapeHtml(band.label) +
             "</span>" +
             '<span class="room-grid-section__count">' +
-            empCards.length +
+            bandCards.length +
             " faculty</span></h3>" +
             inner +
             "</section>"
@@ -1479,6 +1503,18 @@
   if (facultyFilterTextEl) {
     facultyFilterTextEl.addEventListener("input", function () {
       facultyFilterText = facultyFilterTextEl.value || "";
+      renderCards();
+    });
+  }
+  if (facultyFilterEmpEl) {
+    facultyFilterEmpEl.addEventListener("change", function () {
+      facultyFilterEmp = facultyFilterEmpEl.value || "";
+      renderCards();
+    });
+  }
+  if (facultyFilterLoadEl) {
+    facultyFilterLoadEl.addEventListener("change", function () {
+      facultyFilterLoad = facultyFilterLoadEl.value || "";
       renderCards();
     });
   }

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 /// Attendance colors shared by Reports and the Weekly schedule, matching the
 /// web badges (Present green, Late amber, Absent red, Early out purple,
-/// Missing time out slate, Not visited blue).
+/// Missing time out slate, Not visited blue, Excused teal, On leave rose).
 class AttendanceColors {
   AttendanceColors._();
 
@@ -12,6 +12,8 @@ class AttendanceColors {
   static const earlyOut = Color(0xFF6D28D9);
   static const missingOut = Color(0xFF475569);
   static const notVisited = Color(0xFF0369A1);
+  static const excused = Color(0xFF0F766E);
+  static const onLeave = Color(0xFF9D174D);
 
   /// Keys used across the app: Present, Late, Absent, EarlyOut, MissingOut.
   static Color? of(String? key) => switch (key) {
@@ -21,6 +23,8 @@ class AttendanceColors {
         'EarlyOut' => earlyOut,
         'MissingOut' => missingOut,
         'NotVisited' => notVisited,
+        'Excused' => excused,
+        'OnLeave' => onLeave,
         _ => null,
       };
 
@@ -28,6 +32,7 @@ class AttendanceColors {
         'EarlyOut' => 'Early out',
         'MissingOut' => 'Missing time out',
         'NotVisited' => 'Not visited',
+        'OnLeave' => 'On leave',
         'WrongRoom' => 'Wrong room',
         'NoSchedule' => 'No schedule',
         _ => key,
@@ -40,6 +45,9 @@ class AttendanceColors {
     String? outStatus,
     bool missingTimeOut = false,
   }) {
+    // HR decisions win: on leave or excused for a valid reason.
+    if (inStatus == 'OnLeave') return 'OnLeave';
+    if (inStatus == 'Excused') return 'Excused';
     if (inStatus == 'Absent') return 'Absent';
     if (inStatus == 'NotVisited') return 'NotVisited';
     if (outStatus == 'EarlyOut') return 'EarlyOut';
@@ -56,6 +64,8 @@ class AttendanceColors {
     'EarlyOut',
     'MissingOut',
     'NotVisited',
+    'Excused',
+    'OnLeave',
   ];
 }
 

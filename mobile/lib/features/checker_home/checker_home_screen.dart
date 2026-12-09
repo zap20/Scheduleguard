@@ -4,7 +4,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import 'package:uuid/uuid.dart';
+
 import '../../app_scope.dart';
+import '../../core/constants.dart';
 import '../../core/result.dart';
 import '../../data/models/class_block.dart';
 import '../../data/models/faculty.dart';
@@ -13,6 +16,7 @@ import '../../data/remote/schedule_api.dart';
 import '../../data/repositories/checker_repository.dart';
 import '../attendance_capture/attendance_capture_screen.dart';
 import '../faculty_scan/faculty_scan_screen.dart';
+import '../schedule/mark_class_dialog.dart';
 import '../sync_status/sync_status_screen.dart';
 
 class CheckerHomeScreen extends StatefulWidget {
@@ -248,46 +252,67 @@ class _CheckerHomeScreenState extends State<CheckerHomeScreen>
       ? 'TBF'
       : (_facultyById[b.facultyId!]?.name ?? b.facultyId!);
 
-  Future<void> _markMissedAbsent(List<ClassBlock> missed) async {
+  /// Marks every missed class at once as [status] (Absent or NotVisited).
+  /// Sent as one bulk batch so HR can review the marks together.
+  Future<void> _markMissed(List<ClassBlock> missed, String status) async {
     final scope = AppScope.of(context);
     final user = scope.authRepository.currentUser;
     if (user == null || missed.isEmpty) return;
+    final notVisited = status == AppConstants.statusNotVisited;
+    final list = missed
+        .map((b) => '• ${b.startTime}–${b.endTime} · ${b.room.isEmpty ? "No room" : b.room} · ${_facultyName(b)} · ${b.subject}')
+        .join('\n');
 
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Mark ${missed.length} absent?'),
-        content: SingleChildScrollView(
-          child: Text(
-            'These classes ended today with no scan:\n\n'
-            '${missed.map((b) => '• ${b.startTime}–${b.endTime} ${_facultyName(b)} · ${b.subject}').join('\n')}'
-            '\n\nA real scan synced later for the same class keeps its time in.',
+    String? reason;
+    if (notVisited) {
+      reason = await showDialog<String>(
+        context: context,
+        builder: (_) => _BulkNotVisitedDialog(count: missed.length, list: list),
+      );
+      if (reason == null) return;
+    } else {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Mark ${missed.length} absent?'),
+          content: SingleChildScrollView(
+            child: Text(
+              'These classes ended today with no scan:\n\n$list'
+              '\n\nA real scan synced later for the same class keeps its time in.',
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Mark absent'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Mark absent'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
+      );
+      if (ok != true) return;
+    }
+    if (!mounted) return;
 
     setState(() => _marking = true);
+    final batch = const Uuid().v4();
     var saved = 0;
     for (final b in missed) {
       final res = await scope.attendanceRepository.capture(
         facultyId: b.facultyId!,
         classBlockId: b.id,
         checkerId: user.uid,
-        status: 'Absent',
-        deviceMeta: jsonEncode({'scan': 'mark_missed_absent'}),
-        // Dated at the class start, like an absence marked from the weekly schedule.
+        status: status,
+        deviceMeta: jsonEncode({
+          'scan': 'mark_missed',
+          'mode': 'bulk',
+          'batch': batch,
+          'reason': ?reason,
+        }),
+        // Dated at the class start, like a mark from the weekly schedule.
         recordedAt: _todayAt(b.startTime),
       );
       if (res is Success) saved++;
@@ -297,7 +322,11 @@ class _CheckerHomeScreenState extends State<CheckerHomeScreen>
     await _loadLocal();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$saved marked absent · pending sync')),
+      SnackBar(
+        content: Text(
+          '$saved marked ${notVisited ? 'not visited' : 'absent'} · pending sync',
+        ),
+      ),
     );
   }
 
@@ -328,23 +357,60 @@ class _CheckerHomeScreenState extends State<CheckerHomeScreen>
             const SizedBox(height: 8),
             ...missed.map(
               (b) => Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(
-                  '${b.startTime}–${b.endTime} · ${_facultyName(b)} · ${b.displayTitle}',
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: '${b.startTime}–${b.endTime} · '
+                            '${b.room.isEmpty ? "No room" : b.room}\n',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      TextSpan(text: '${_facultyName(b)} · ${b.displayTitle}'),
+                    ],
+                  ),
                   style: theme.textTheme.bodyMedium,
                 ),
               ),
             ),
             const SizedBox(height: 8),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: AttendanceColors.of('Absent'),
-              ),
-              onPressed: _marking ? null : () => _markMissedAbsent(missed),
-              icon: const Icon(Icons.event_busy),
-              label: Text(
-                _marking ? 'Saving…' : 'Mark ${missed.length} absent',
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AttendanceColors.of('Absent'),
+                    ),
+                    onPressed: _marking
+                        ? null
+                        : () => _markMissed(missed, AppConstants.statusAbsent),
+                    icon: const Icon(Icons.event_busy),
+                    label: Text(_marking ? 'Saving…' : 'Absent'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor:
+                          AttendanceColors.of(AppConstants.statusNotVisited),
+                    ),
+                    onPressed: _marking
+                        ? null
+                        : () => _markMissed(
+                              missed,
+                              AppConstants.statusNotVisited,
+                            ),
+                    icon: const Icon(Icons.directions_walk),
+                    label: Text(_marking ? 'Saving…' : 'Not visited'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Marks all ${missed.length} at once. Not visited needs a reason.',
+              style: theme.textTheme.bodySmall,
             ),
           ],
         ),
@@ -588,6 +654,104 @@ class _BlockCard extends StatelessWidget {
         isThreeLine: true,
         trailing: const Icon(Icons.chevron_right),
       ),
+    );
+  }
+}
+
+
+/// Asks for one reason that applies to every class in a bulk Not visited mark.
+class _BulkNotVisitedDialog extends StatefulWidget {
+  const _BulkNotVisitedDialog({required this.count, required this.list});
+
+  final int count;
+  final String list;
+
+  @override
+  State<_BulkNotVisitedDialog> createState() => _BulkNotVisitedDialogState();
+}
+
+class _BulkNotVisitedDialogState extends State<_BulkNotVisitedDialog> {
+  final _reason = TextEditingController();
+  static const _minReason = 5;
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final ok = _reason.text.trim().length >= _minReason;
+    return AlertDialog(
+      title: Text('Mark ${widget.count} not visited?'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.list, style: theme.textTheme.bodySmall),
+            const SizedBox(height: 12),
+            Text(
+              'Why were these classes not visited? HR reviews this reason. '
+              'It is saved on every class above.',
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _reason,
+              autofocus: true,
+              maxLength: 255,
+              minLines: 2,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                hintText: 'e.g. Called to a meeting with the dean',
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final sug in markReasonSuggestions)
+                  ActionChip(
+                    label: Text(sug),
+                    onPressed: () => setState(() {
+                      _reason.text = sug;
+                      _reason.selection = TextSelection.collapsed(
+                        offset: sug.length,
+                      );
+                    }),
+                  ),
+              ],
+            ),
+            if (!ok)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Write at least $_minReason characters.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: AttendanceColors.of(AppConstants.statusNotVisited),
+          ),
+          onPressed:
+              ok ? () => Navigator.of(context).pop(_reason.text.trim()) : null,
+          child: const Text('Save not visited'),
+        ),
+      ],
     );
   }
 }
