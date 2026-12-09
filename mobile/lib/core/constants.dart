@@ -41,5 +41,5 @@ class AppConstants {
   static const String syncFailed = 'failed';
 
   static const String localDbName = 'scheduleguard_checker.db';
-  static const int localDbVersion = 5;
+  static const int localDbVersion = 6;
 }

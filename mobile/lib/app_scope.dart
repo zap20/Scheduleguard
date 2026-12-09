@@ -6,6 +6,7 @@ import 'data/local/daos/attendance_dao.dart';
 import 'data/local/daos/class_block_dao.dart';
 import 'data/local/daos/faculty_dao.dart';
 import 'data/local/daos/session_dao.dart';
+import 'data/local/weekly_schedule_cache.dart';
 import 'data/remote/auth_api.dart';
 import 'data/remote/sync_api.dart';
 import 'data/repositories/attendance_repository.dart';
@@ -51,6 +52,7 @@ class AppScope extends InheritedWidget {
     syncController = AttendanceSyncController(
       attendanceRepository: attendanceRepository,
     );
+    weeklyScheduleCache = WeeklyScheduleCache(db);
   }
 
   final AppHttpClient http;
@@ -66,6 +68,7 @@ class AppScope extends InheritedWidget {
   late final AttendanceRepository attendanceRepository;
   late final SyncRepository syncRepository;
   late final AttendanceSyncController syncController;
+  late final WeeklyScheduleCache weeklyScheduleCache;
 
   static AppScope of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();

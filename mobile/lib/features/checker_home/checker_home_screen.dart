@@ -133,7 +133,11 @@ class _CheckerHomeScreenState extends State<CheckerHomeScreen>
 
   /// Scans other checkers already synced. Offline, only this phone's scans count.
   Future<void> _loadServerWeek() async {
-    final res = await ScheduleApi(AppScope.of(context).http).fetchWeekAttendance();
+    final scope = AppScope.of(context);
+    final api = ScheduleApi(scope.http);
+    // Keep a saved copy of the weekly schedule for offline use.
+    unawaited(scope.weeklyScheduleCache.prefetch(api));
+    final res = await api.fetchWeekAttendance();
     if (!mounted || res is! Success<Map<String, String>>) return;
     setState(() {
       _serverWeek = res.data;

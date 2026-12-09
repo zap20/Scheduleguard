@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app_scope.dart';
 import '../../core/result.dart';
+import '../../data/local/weekly_schedule_cache.dart';
 import '../../data/remote/schedule_api.dart';
 import '../schedule/mark_class_dialog.dart';
 import '../schedule/overlap_pages.dart';
@@ -43,6 +44,9 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
   bool _loading = true;
   String? _error;
 
+  /// Set when showing the phone's saved copy because the server can't be reached.
+  DateTime? _savedAt;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -58,38 +62,35 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
       _loading = true;
       _error = null;
     });
-    final roomsRes = await api.listRooms();
-    final schedRes = await api.listFacultySchedules();
-    final facultyRes = await api.listFaculty();
-    final deptRes = await api.listDepartments();
-    final weekRes = await api.fetchWeekAttendance();
+    final scope = AppScope.of(context);
+    final res = await scope.weeklyScheduleCache.load(api);
+    final pending = await scope.attendanceRepository.pending();
     if (!mounted) return;
-    if (roomsRes is Failure<List<Map<String, dynamic>>>) {
+    // Scans and marks still waiting to sync keep their color on the grid.
+    final now = DateTime.now();
+    final weekStart = DateTime(now.year, now.month, now.day)
+        .subtract(Duration(days: now.weekday - DateTime.monday));
+    for (final r in pending) {
+      final at = DateTime.tryParse(r.recordedAt)?.toLocal();
+      if (r.isOut || at == null || at.isBefore(weekStart)) continue;
+      _marked[r.classBlockId] = r.status;
+    }
+    if (res is Failure<WeeklyScheduleData>) {
       setState(() {
         _loading = false;
-        _error = roomsRes.message;
+        _error = 'Offline and no saved schedule yet. '
+            'Open this screen once while online so it can be used offline.';
       });
       return;
     }
-    if (schedRes is Failure<List<Map<String, dynamic>>>) {
-      setState(() {
-        _loading = false;
-        _error = schedRes.message;
-      });
-      return;
-    }
+    final data = (res as Success<WeeklyScheduleData>).data;
     setState(() {
-      _rooms = (roomsRes as Success<List<Map<String, dynamic>>>).data;
-      _meetings = (schedRes as Success<List<Map<String, dynamic>>>).data;
-      _faculty = facultyRes is Success<List<Map<String, dynamic>>>
-          ? facultyRes.data
-          : const [];
-      _departments = deptRes is Success<List<Map<String, dynamic>>>
-          ? deptRes.data
-          : const [];
-      _attendance = weekRes is Success<Map<String, String>>
-          ? weekRes.data
-          : const {};
+      _rooms = data.rooms;
+      _meetings = data.meetings;
+      _faculty = data.faculty;
+      _departments = data.departments;
+      _attendance = data.attendance;
+      _savedAt = data.savedAt;
       _loading = false;
     });
   }
@@ -319,6 +320,40 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
     );
   }
 
+  Widget _offlineBanner() {
+    final t = _savedAt!;
+    final now = DateTime.now();
+    final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+    final time = '$h:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'AM' : 'PM'}';
+    final sameDay =
+        t.year == now.year && t.month == now.month && t.day == now.day;
+    final when = sameDay ? 'today $time' : '${t.month}/${t.day} $time';
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7ED),
+        border: Border.all(color: const Color(0xFFFDBA74)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.cloud_off, size: 18, color: Color(0xFFC2410C)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Offline · showing the schedule saved $when. '
+              'Marks are saved on this phone and sync when online.',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF9A3412)),
+            ),
+          ),
+          TextButton(onPressed: _load, child: const Text('Retry')),
+        ],
+      ),
+    );
+  }
+
   Widget _content() {
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
@@ -362,7 +397,7 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
           if ((r['uid'] ?? '').toString() == _detailId) pagedRoom = r;
         }
       }
-      return ScheduleDetailView(
+      final detail = ScheduleDetailView(
         pagedRoom: pagedRoom,
         attendance: {..._attendance, ..._marked},
         onTapMeetings: AppScope.of(context).authRepository.currentUser?.isChecker == true
@@ -375,6 +410,11 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
           _detailKind = null;
           _detailId = null;
         }),
+      );
+      if (_savedAt == null) return detail;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [_offlineBanner(), Expanded(child: detail)],
       );
     }
 
@@ -444,6 +484,7 @@ class _RoomScheduleScreenState extends State<RoomScheduleScreen> {
               onChanged: (value) => setState(() => _deptFilter = value ?? ''),
             ),
           ),
+        if (_savedAt != null) _offlineBanner(),
         if (_error != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),

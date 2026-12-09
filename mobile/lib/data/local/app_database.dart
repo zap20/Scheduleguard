@@ -37,6 +37,10 @@ class AppDatabase {
               "ALTER TABLE attendance_record ADD COLUMN scan_type TEXT NOT NULL DEFAULT 'In'",
             );
           }
+          // v6: saved copy of the weekly schedule for offline use.
+          if (oldVersion < 6) {
+            await _createJsonCache(db);
+          }
           return;
         }
         await db.execute('DROP TABLE IF EXISTS attendance_record');
@@ -127,6 +131,18 @@ class AppDatabase {
     await db.execute(
       'CREATE INDEX idx_att_block ON attendance_record(class_block_id)',
     );
+    await _createJsonCache(db);
+  }
+
+  /// Saved server responses (read-only caches) keyed by name.
+  Future<void> _createJsonCache(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS json_cache (
+        cache_key TEXT PRIMARY KEY NOT NULL,
+        json TEXT NOT NULL,
+        cached_at TEXT NOT NULL
+      )
+    ''');
   }
 
   Future<void> close() async {
