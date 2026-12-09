@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:uuid/uuid.dart';
 
@@ -52,6 +54,9 @@ class AttendanceRepository {
       return Failure('Invalid status: $status');
     }
 
+    // Whether the phone had a network connection when the checker saved this,
+    // so HR can see which records were made offline and synced later.
+    final offline = !await hasConnectivity;
     final record = AttendanceRecord(
       localId: _uuid.v4(),
       serverId: null,
@@ -61,7 +66,7 @@ class AttendanceRepository {
       status: status,
       scanType: isOut ? AppConstants.scanOut : AppConstants.scanIn,
       recordedAt: (recordedAt ?? DateTime.now()).toUtc().toIso8601String(),
-      deviceMeta: deviceMeta,
+      deviceMeta: _withOfflineFlag(deviceMeta, offline),
       syncStatus: AppConstants.syncPending,
     );
     await _dao.insertAttendance(record);
@@ -104,6 +109,25 @@ class AttendanceRepository {
       return (status: AppConstants.statusEarlyOut, minutesEarly: early);
     }
     return (status: 'Present', minutesEarly: early > 0 ? early : 0);
+  }
+
+  /// Adds "offline": true/false to the device meta JSON (or starts one).
+  static String _withOfflineFlag(String? deviceMeta, bool offline) {
+    Map<String, dynamic> meta = {};
+    if (deviceMeta != null && deviceMeta.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(deviceMeta);
+        if (decoded is Map) {
+          meta = Map<String, dynamic>.from(decoded);
+        } else {
+          meta = {'note': deviceMeta};
+        }
+      } catch (_) {
+        meta = {'note': deviceMeta};
+      }
+    }
+    meta['offline'] = offline;
+    return jsonEncode(meta);
   }
 
   Future<bool> get hasConnectivity async {

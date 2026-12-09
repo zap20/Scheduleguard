@@ -39,9 +39,13 @@ function normalizeAttendanceSyncPayload(array $raw): array
     // Older phones only sent "scan": weekly_schedule_mark (single) or mark_missed_absent (bulk).
     $markMode = null;
     $markBatchId = null;
+    // The phone saves every record locally first; "offline": true means it had no
+    // connection at that moment. Missing (older app) counts as not offline.
+    $capturedOffline = false;
     if ($deviceMeta !== null && $deviceMeta !== '') {
         $meta = json_decode($deviceMeta, true);
         if (is_array($meta)) {
+            $capturedOffline = ($meta['offline'] ?? false) === true;
             $mode = strtolower(trim((string) ($meta['mode'] ?? '')));
             $scan = (string) ($meta['scan'] ?? '');
             if ($mode === 'bulk' || ($mode === '' && strpos($scan, 'mark_missed') === 0)) {
@@ -65,6 +69,7 @@ function normalizeAttendanceSyncPayload(array $raw): array
         'remarks' => $remarks,
         'mark_mode' => $markMode,
         'mark_batch_id' => $markBatchId,
+        'captured_offline' => $capturedOffline,
         'local_id' => trim((string) ($raw['local_id'] ?? $raw['localId'] ?? '')),
         'faculty_id' => trim((string) ($raw['faculty_id'] ?? $raw['facultyId'] ?? '')),
         'class_block_id' => trim((string) ($raw['class_block_id'] ?? $raw['classBlockId'] ?? '')),
@@ -535,7 +540,7 @@ function syncOneAttendanceRecord(array $raw, string $authCheckerId): array
             'INSERT INTO attendanceRecord
                (uid, scheduleId, checkerId, status, scanType, isOffline, isAutoAbsent, timestamp, syncedAt, clientLocalId, deviceMeta, remarks, markMode, markBatchId, reviewStatus)
              VALUES
-               (:uid, :scheduleId, :checkerId, :status, :scanType, 1, 0, :timestamp, NOW(), :clientLocalId, :deviceMeta, :remarks, :markMode, :markBatchId, :reviewStatus)'
+               (:uid, :scheduleId, :checkerId, :status, :scanType, :isOffline, 0, :timestamp, NOW(), :clientLocalId, :deviceMeta, :remarks, :markMode, :markBatchId, :reviewStatus)'
         );
         $stmt->execute([
             ':uid' => $serverId,
@@ -543,6 +548,7 @@ function syncOneAttendanceRecord(array $raw, string $authCheckerId): array
             ':checkerId' => $authCheckerId,
             ':status' => $status,
             ':scanType' => $scanType,
+            ':isOffline' => !empty($row['captured_offline']) ? 1 : 0,
             ':timestamp' => $timestamp,
             ':clientLocalId' => $localId,
             ':deviceMeta' => $deviceMeta,

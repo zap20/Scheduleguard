@@ -346,6 +346,7 @@ CREATE TABLE attendanceRecord (
   -- In = arrival scan, Out = leaving scan. An Out scan more than 15 minutes
   -- before class end is EarlyOut (minutes from scan to end are counted).
   scanType ENUM('In', 'Out') NOT NULL DEFAULT 'In',
+  -- 1 when the checker's phone had no connection when the record was saved.
   isOffline TINYINT(1) NOT NULL DEFAULT 0,
   -- 1 = Absent created by the server: the faculty member was scanned in a later
   -- class that day and this earlier, ended class had no scan. A real scan replaces it.
